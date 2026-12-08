@@ -28,6 +28,7 @@ Edgepad includes a **high-performance Rust core daemon** and a **native Qt 6 / Q
   - Supports all 8 touchpad zones: `Left`, `Right`, `Top`, `Bottom` edges and `Top-Left`, `Top-Right`, `Bottom-Left`, `Bottom-Right` corners.
   - Triggers once per continuous stationary hold (default 600 ms, configurable 300–1500 ms) with automatic cancellation on finger lift or movement beyond threshold (default 4%).
   - **Native Live Shortcut Recorder (`evdev` + `EVIOCGRAB`):** Click **Record**, press any key combination (`Super + E`, `Alt + F4`, `Ctrl + Alt + T`, `Ctrl + Shift + Esc`, function keys, etc.) while suppressing desktop/compositor execution during capture, and confirm with **Enter** or **Stop Recording**.
+  - **Searchable Linux Key Selector (`Browse / Search...`):** Assign single keys from a unified Linux evdev key database (alphabetic, numeric, `F1`–`F24`, modifiers, navigation, symbols, numeric keypad `KEY_KP*`, media, and system keys) with instant, case-insensitive, alias-aware search (e.g., `Esc`, `Return`, `Ctrl`, `Super`, `KP_Enter`, `Brightness`).
   - Structured Linux evdev key identifiers stored directly in configuration (e.g., `["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"]`), executed via `/dev/uinput` with forward press and reverse release event ordering.
 - 🎛️ **Distance-Based Rotary Encoder Emulation**
   - Continuous vertical edge swipes act like a hardware rotary knob or dial.

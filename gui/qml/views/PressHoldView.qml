@@ -763,7 +763,9 @@ ScrollView {
                         placeholderText: "KEY_MUTE"
                     }
                     Button {
-                        text: "Browse..."
+                        text: "Browse / Search..."
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Browse or search all supported Linux keys"
                         onClicked: keySelectorDialog.open()
                     }
                 }
@@ -812,6 +814,8 @@ ScrollView {
 
     KeySelectorDialog {
         id: keySelectorDialog
+        knownKeysList: edgepadController ? edgepadController.knownKeys : []
+        currentKey: singleKeyField.text
         onKeySelected: function(keyName) {
             singleKeyField.text = keyName;
         }
