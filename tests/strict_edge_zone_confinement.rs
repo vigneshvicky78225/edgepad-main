@@ -620,4 +620,3 @@ fn corner_downward_swipe_exiting_into_center_cancels() {
     );
     assert_eq!(out_center.cancellations[0].zone, Zone::Left);
 }
-

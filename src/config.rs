@@ -1171,7 +1171,10 @@ pub fn resolve_edgepad_config_dir() -> Result<PathBuf, String> {
     } else if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
         Ok(PathBuf::from(home).join(".config/edgepad"))
     } else {
-        Err("failed to resolve user config directory: neither XDG_CONFIG_HOME nor HOME is set".to_string())
+        Err(
+            "failed to resolve user config directory: neither XDG_CONFIG_HOME nor HOME is set"
+                .to_string(),
+        )
     }
 }
 
@@ -1181,7 +1184,10 @@ pub fn resolve_edgepad_data_dir() -> Result<PathBuf, String> {
     } else if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
         Ok(PathBuf::from(home).join(".local/share/edgepad"))
     } else {
-        Err("failed to resolve user data directory: neither XDG_DATA_HOME nor HOME is set".to_string())
+        Err(
+            "failed to resolve user data directory: neither XDG_DATA_HOME nor HOME is set"
+                .to_string(),
+        )
     }
 }
 
@@ -1203,11 +1209,16 @@ pub fn ensure_edgepad_config(path: &Path) -> Result<EnsureConfigResult, String> 
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                let backup_dir = path.parent().unwrap_or_else(|| Path::new(".")).join("backups");
+                let backup_dir = path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("backups");
                 let _ = fs::create_dir_all(&backup_dir);
                 let backup_file_name = format!(
                     "{}.bak.{}",
-                    path.file_name().and_then(|n| n.to_str()).unwrap_or("edgepad.toml"),
+                    path.file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("edgepad.toml"),
                     timestamp
                 );
                 let backup_path = backup_dir.join(backup_file_name);
@@ -1221,8 +1232,12 @@ pub fn ensure_edgepad_config(path: &Path) -> Result<EnsureConfigResult, String> 
         }
     } else {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|err| format!("failed to create config directory {}: {err}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|err| {
+                format!(
+                    "failed to create config directory {}: {err}",
+                    parent.display()
+                )
+            })?;
             let backups_dir = parent.join("backups");
             let _ = fs::create_dir_all(&backups_dir);
         }
@@ -1242,8 +1257,12 @@ pub fn ensure_edgepad_config(path: &Path) -> Result<EnsureConfigResult, String> 
 
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let tmp_path = parent.join(format!(".edgepad_cfg_{}.tmp", std::process::id()));
-        fs::write(&tmp_path, &template_content)
-            .map_err(|err| format!("failed to write temporary config {}: {err}", tmp_path.display()))?;
+        fs::write(&tmp_path, &template_content).map_err(|err| {
+            format!(
+                "failed to write temporary config {}: {err}",
+                tmp_path.display()
+            )
+        })?;
         fs::rename(&tmp_path, path)
             .map_err(|err| format!("failed to finalize config file {}: {err}", path.display()))?;
 
@@ -1826,7 +1845,10 @@ mod tests {
         .expect("config should parse");
 
         assert!(config.press_hold_enabled);
-        assert_eq!(config.press_hold_duration_ms, DEFAULT_PRESS_HOLD_DURATION_MS);
+        assert_eq!(
+            config.press_hold_duration_ms,
+            DEFAULT_PRESS_HOLD_DURATION_MS
+        );
         assert_eq!(
             config.press_hold_max_movement,
             DEFAULT_PRESS_HOLD_MAX_MOVEMENT

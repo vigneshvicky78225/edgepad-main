@@ -484,7 +484,10 @@ fn slider_step_inside_movement_threshold_cancels_press_hold() {
         .expect("left slider contact is valid");
 
     let moved = engine
-        .process_frame_at(&[Event::slot(0), Event::y(310)], Duration::from_millis(1050))
+        .process_frame_at(
+            &[Event::slot(0), Event::y(310)],
+            Duration::from_millis(1050),
+        )
         .expect("movement emits a configured slider step");
     assert_eq!(moved.slider_steps.len(), 1);
 
@@ -775,7 +778,10 @@ fn press_hold_less_than_600ms_emits_no_action() {
         )
         .expect("touch down should succeed");
 
-    assert!(engine.advance_time(Duration::from_millis(1599)).gestures.is_empty());
+    assert!(engine
+        .advance_time(Duration::from_millis(1599))
+        .gestures
+        .is_empty());
 
     let up = engine
         .process_frame_at(
@@ -859,7 +865,10 @@ fn press_hold_moving_beyond_threshold_cancels_and_emits_no_hold() {
 
     // Y range is 0..=700, 4% of 700 = 28. Moving by 35 (> 4%) cancels Press & Hold.
     engine
-        .process_frame_at(&[Event::slot(0), Event::y(335)], Duration::from_millis(1200))
+        .process_frame_at(
+            &[Event::slot(0), Event::y(335)],
+            Duration::from_millis(1200),
+        )
         .expect("movement should be processed");
 
     assert!(engine.next_deadline().is_none());
@@ -884,7 +893,10 @@ fn press_hold_moving_within_threshold_executes_normally() {
 
     // Moving by 15 in Y (~2.1% < 4%) remains within permitted threshold.
     engine
-        .process_frame_at(&[Event::slot(0), Event::y(315)], Duration::from_millis(1200))
+        .process_frame_at(
+            &[Event::slot(0), Event::y(315)],
+            Duration::from_millis(1200),
+        )
         .expect("small jitter should be processed");
 
     assert_eq!(engine.next_deadline(), Some(Duration::from_millis(1600)));
@@ -955,12 +967,21 @@ fn press_hold_works_in_all_edge_and_corner_zones() {
         let tid = 200 + idx as i32;
         engine
             .process_frame_at(
-                &[Event::slot(0), Event::tracking_id(tid), Event::x(x), Event::y(y)],
+                &[
+                    Event::slot(0),
+                    Event::tracking_id(tid),
+                    Event::x(x),
+                    Event::y(y),
+                ],
                 Duration::from_millis(1000),
             )
             .unwrap();
         let confirmed = engine.advance_time(Duration::from_millis(1600));
-        assert_eq!(confirmed.gestures.len(), 1, "expected PressHold for {zone:?}");
+        assert_eq!(
+            confirmed.gestures.len(),
+            1,
+            "expected PressHold for {zone:?}"
+        );
         assert_eq!(confirmed.gestures[0].zone, zone);
         assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
     }
@@ -1018,21 +1039,37 @@ fn press_hold_respects_disabled_flag_and_custom_duration() {
     );
     disabled_engine
         .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(400), Event::x(20), Event::y(300)],
+            &[
+                Event::slot(0),
+                Event::tracking_id(400),
+                Event::x(20),
+                Event::y(300),
+            ],
             Duration::from_millis(1000),
         )
         .unwrap();
     assert!(disabled_engine.next_deadline().is_none());
-    assert!(disabled_engine.advance_time(Duration::from_millis(2000)).gestures.is_empty());
+    assert!(disabled_engine
+        .advance_time(Duration::from_millis(2000))
+        .gestures
+        .is_empty());
 
     let mut custom_engine = press_hold_engine(1200);
     custom_engine
         .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(401), Event::x(20), Event::y(300)],
+            &[
+                Event::slot(0),
+                Event::tracking_id(401),
+                Event::x(20),
+                Event::y(300),
+            ],
             Duration::from_millis(1000),
         )
         .unwrap();
-    assert!(custom_engine.advance_time(Duration::from_millis(2199)).gestures.is_empty());
+    assert!(custom_engine
+        .advance_time(Duration::from_millis(2199))
+        .gestures
+        .is_empty());
     let confirmed = custom_engine.advance_time(Duration::from_millis(2200));
     assert_eq!(confirmed.gestures.len(), 1);
     assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
@@ -1060,5 +1097,8 @@ fn syn_dropped_cancels_active_press_hold() {
     assert!(dropped.resync_required);
     assert!(dropped.gestures.is_empty());
     assert!(engine.next_deadline().is_none());
-    assert!(engine.advance_time(Duration::from_millis(1700)).gestures.is_empty());
+    assert!(engine
+        .advance_time(Duration::from_millis(1700))
+        .gestures
+        .is_empty());
 }

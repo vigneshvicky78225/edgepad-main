@@ -994,7 +994,10 @@ fn check_desktop_session(report: &mut DoctorReport) {
     let wayland_display = env::var("WAYLAND_DISPLAY").ok();
 
     let detail = if session_type.eq_ignore_ascii_case("wayland") || wayland_display.is_some() {
-        format!("{desktop} on Wayland ({})", wayland_display.as_deref().unwrap_or("active"))
+        format!(
+            "{desktop} on Wayland ({})",
+            wayland_display.as_deref().unwrap_or("active")
+        )
     } else if session_type.eq_ignore_ascii_case("x11") {
         format!("{desktop} on X11 (supported)")
     } else {
@@ -1589,7 +1592,10 @@ pub fn repair_config(config_path: Option<&Path>) -> Result<Vec<String>, String> 
             actions.push(format!("Configuration at {} is valid", path.display()));
         }
         EnsureConfigResult::InitializedDefault { path: p, .. } => {
-            actions.push(format!("Initialized default configuration at {}", p.display()));
+            actions.push(format!(
+                "Initialized default configuration at {}",
+                p.display()
+            ));
         }
         EnsureConfigResult::MalformedBackupCreated {
             path: p,

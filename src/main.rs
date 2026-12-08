@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use edgepad::actions::{ActionDispatcher, ActionDispatcherStats};
 use edgepad::config::{
-    default_edgepad_config_path, ensure_edgepad_config, load_edgepad_config, DeviceConfig,
-    EdgepadConfig, EnsureConfigResult,
+    default_edgepad_config_path, load_edgepad_config, DeviceConfig,
+    EdgepadConfig, 
 };
 use edgepad::core::{
     AxisRange, Capabilities, EdgeWidths, Engine, EngineOptions, GestureDirection, SliderDirection,
@@ -1500,7 +1500,9 @@ fn run_daemon_proxy_with_startup_retry(
         match run_result {
             Ok(summary) => return Ok(Some(summary)),
             Err(err) if initial_startup_completed && is_device_disconnect_or_read_error(&err) => {
-                eprintln!("edgepad daemon: device disconnected ({err}); waiting for reconnection...");
+                eprintln!(
+                    "edgepad daemon: device disconnected ({err}); waiting for reconnection..."
+                );
                 if let Some(broadcaster) = runtime.dispatcher.broadcaster() {
                     broadcaster.broadcast(r#"{"event":"device_disconnected"}"#);
                 }
@@ -1511,7 +1513,10 @@ fn run_daemon_proxy_with_startup_retry(
                     let current_config = runtime.active_config().clone();
                     if let Ok(candidate) = current_config.device.resolve(input_root) {
                         if evdev::Device::open(&candidate).is_ok() {
-                            eprintln!("edgepad daemon: device reconnected: {}", candidate.display());
+                            eprintln!(
+                                "edgepad daemon: device reconnected: {}",
+                                candidate.display()
+                            );
                             if let Some(broadcaster) = runtime.dispatcher.broadcaster() {
                                 broadcaster.broadcast(&format!(
                                     r#"{{"event":"device_connected","device":"{}"}}"#,

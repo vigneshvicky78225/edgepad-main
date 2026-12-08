@@ -416,7 +416,8 @@ action = { log = true }
 "#,
     );
     fs::write(&short_path, tap_fixture(599_999)).expect("short hold fixture should be written");
-    fs::write(&accepted_path, tap_fixture(600_000)).expect("accepted hold fixture should be written");
+    fs::write(&accepted_path, tap_fixture(600_000))
+        .expect("accepted hold fixture should be written");
 
     let short = edgepad()
         .arg("replay")

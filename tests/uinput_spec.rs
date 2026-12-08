@@ -212,7 +212,16 @@ fn virtual_touchpad_spec_preserves_physical_pressure_and_contact_dimensions() {
     abs_info.mt_touch_minor = Some(VirtualAbsAxis::new(ABS_MT_TOUCH_MINOR, 0, 15));
 
     let spec = VirtualTouchpadSpec::from_physical_abs_info(abs_info, "edgepad multitouch");
-    assert!(spec.absolute_axes.iter().any(|axis| axis.code == ABS_MT_PRESSURE && axis.max == 255));
-    assert!(spec.absolute_axes.iter().any(|axis| axis.code == ABS_MT_TOUCH_MAJOR && axis.max == 15));
-    assert!(spec.absolute_axes.iter().any(|axis| axis.code == ABS_MT_TOUCH_MINOR && axis.max == 15));
+    assert!(spec
+        .absolute_axes
+        .iter()
+        .any(|axis| axis.code == ABS_MT_PRESSURE && axis.max == 255));
+    assert!(spec
+        .absolute_axes
+        .iter()
+        .any(|axis| axis.code == ABS_MT_TOUCH_MAJOR && axis.max == 15));
+    assert!(spec
+        .absolute_axes
+        .iter()
+        .any(|axis| axis.code == ABS_MT_TOUCH_MINOR && axis.max == 15));
 }

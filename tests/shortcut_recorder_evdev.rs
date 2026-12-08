@@ -40,7 +40,10 @@ fn recorder_engine_supports_all_modifier_combinations_and_resets_cleanly() {
     engine.handle_key_event(42, 0);
 
     let confirmed = engine.confirm().expect("shortcut should confirm");
-    assert_eq!(confirmed.keys, vec!["KEY_LEFTSHIFT", "KEY_LEFTMETA", "KEY_S"]);
+    assert_eq!(
+        confirmed.keys,
+        vec!["KEY_LEFTSHIFT", "KEY_LEFTMETA", "KEY_S"]
+    );
     assert_eq!(engine.state(), RecorderState::Completed);
 
     // Further events after completion are ignored
@@ -61,7 +64,10 @@ fn cli_record_shortcut_reports_no_keyboards_cleanly_on_empty_input_root() {
     let _ = fs::remove_dir_all(&dir);
     assert!(!output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains(r#""code":"no_keyboards""#), "stdout was: {stdout}");
+    assert!(
+        stdout.contains(r#""code":"no_keyboards""#),
+        "stdout was: {stdout}"
+    );
 }
 
 #[test]
@@ -100,7 +106,10 @@ fn live_uinput_keyboard_grab_suppresses_and_records_super_e_and_releases_grab() 
 
     let mut ready_line = String::new();
     reader.read_line(&mut ready_line).expect("read ready line");
-    assert!(ready_line.contains(r#""type":"ready""#), "ready line was: {ready_line}");
+    assert!(
+        ready_line.contains(r#""type":"ready""#),
+        "ready line was: {ready_line}"
+    );
 
     // Verify grab is active by opening the virtual keyboard node and attempting grab from outside (must fail EBUSY)
     let mut probe = evdev::Device::open(&vkbd_path).expect("open vkbd");
@@ -116,7 +125,7 @@ fn live_uinput_keyboard_grab_suppresses_and_records_super_e_and_releases_grab() 
         dev.emit(&[ev, syn]).expect("emit key");
     };
     emit_key(&mut vkbd, 125, 1); // KEY_LEFTMETA down
-    emit_key(&mut vkbd, 18, 1);  // KEY_E down
+    emit_key(&mut vkbd, 18, 1); // KEY_E down
     thread::sleep(Duration::from_millis(30));
     emit_key(&mut vkbd, 18, 0);
     emit_key(&mut vkbd, 125, 0);
@@ -131,9 +140,18 @@ fn live_uinput_keyboard_grab_suppresses_and_records_super_e_and_releases_grab() 
     let mut out_str = ready_line;
     reader.read_to_string(&mut out_str).expect("read stdout");
     assert!(out_str.contains(r#""type":"ready""#), "stdout: {out_str}");
-    assert!(out_str.contains(r#""suppression":true"#), "stdout: {out_str}");
-    assert!(out_str.contains(r#""type":"confirmed""#), "stdout: {out_str}");
-    assert!(out_str.contains(r#""display":"Super + E""#), "stdout: {out_str}");
+    assert!(
+        out_str.contains(r#""suppression":true"#),
+        "stdout: {out_str}"
+    );
+    assert!(
+        out_str.contains(r#""type":"confirmed""#),
+        "stdout: {out_str}"
+    );
+    assert!(
+        out_str.contains(r#""display":"Super + E""#),
+        "stdout: {out_str}"
+    );
 
     // Verify grab was released immediately after recording finished
     probe

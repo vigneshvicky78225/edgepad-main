@@ -454,10 +454,7 @@ fn corner_zones_reject_swipes() {
     "#;
 
     let result = EdgepadConfig::parse(toml);
-    assert!(
-        result.is_err(),
-        "Swipe on corner zone must be rejected"
-    );
+    assert!(result.is_err(), "Swipe on corner zone must be rejected");
     let err_msg = result.unwrap_err();
     assert!(
         err_msg.contains("corner zones support press-hold only"),
@@ -608,7 +605,10 @@ fn engine_honors_custom_corner_hitbox_bounds() {
     assert_eq!(out.gestures[0].zone, Zone::TopLeft);
     assert_eq!(out.gestures[0].direction, GestureDirection::PressHold);
     engine_tiny
-        .process_frame_at(&[Event::slot(0), Event::tracking_id(-1)], now + Duration::from_millis(10))
+        .process_frame_at(
+            &[Event::slot(0), Event::tracking_id(-1)],
+            now + Duration::from_millis(10),
+        )
         .unwrap();
 
     // Hold at (x=80, y=40) -> 0.08 is outside 0.05 hitbox

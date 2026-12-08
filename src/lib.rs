@@ -402,11 +402,7 @@ pub mod core {
             };
         }
 
-        fn observe_position(
-            &mut self,
-            capabilities: Capabilities,
-            press_hold_max_movement: f32,
-        ) {
+        fn observe_position(&mut self, capabilities: Capabilities, press_hold_max_movement: f32) {
             if self.contact_phase != ContactPhase::Stationary {
                 return;
             }
@@ -603,9 +599,10 @@ pub mod core {
 
         /// Whether any slot is actively tracking a Press & Hold timer.
         pub fn is_recognition_idle(&self) -> bool {
-            !self.slots.iter().any(|slot| {
-                slot.active && slot.press_hold_state == PressHoldState::Tracking
-            })
+            !self
+                .slots
+                .iter()
+                .any(|slot| slot.active && slot.press_hold_state == PressHoldState::Tracking)
         }
 
         /// Restore a kernel snapshot after lost events. Existing contacts pass
@@ -1265,7 +1262,8 @@ pub mod core {
                     Zone::BottomLeft => {
                         if dy >= dx && self.is_within_zone(Zone::Left, current_x, current_y) {
                             Some(Zone::Left)
-                        } else if dx > dy && self.is_within_zone(Zone::Bottom, current_x, current_y) {
+                        } else if dx > dy && self.is_within_zone(Zone::Bottom, current_x, current_y)
+                        {
                             Some(Zone::Bottom)
                         } else {
                             None
@@ -1274,7 +1272,8 @@ pub mod core {
                     Zone::BottomRight => {
                         if dy >= dx && self.is_within_zone(Zone::Right, current_x, current_y) {
                             Some(Zone::Right)
-                        } else if dx > dy && self.is_within_zone(Zone::Bottom, current_x, current_y) {
+                        } else if dx > dy && self.is_within_zone(Zone::Bottom, current_x, current_y)
+                        {
                             Some(Zone::Bottom)
                         } else {
                             None
@@ -1593,7 +1592,6 @@ pub mod core {
             GestureDirection::Up
         })
     }
-
 
     fn slider_position(caps: Capabilities, axis: SliderAxis, state: &SlotState) -> Option<f32> {
         match axis {

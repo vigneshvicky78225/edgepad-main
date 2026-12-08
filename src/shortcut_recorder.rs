@@ -249,8 +249,10 @@ impl ShortcutRecorderEngine {
 
         if is_modifier_code(code) {
             if self.detected_key.is_none() {
-                let mod_names: Vec<String> =
-                    held_mods.iter().filter_map(|&m| canonical_key_name(m)).collect();
+                let mod_names: Vec<String> = held_mods
+                    .iter()
+                    .filter_map(|&m| canonical_key_name(m))
+                    .collect();
                 let display = format_combo_display(&held_mods, None);
                 return RecorderUpdate::ModifiersPreview {
                     modifiers: mod_names,
@@ -314,8 +316,7 @@ struct GrabbedKeyboardSet {
 impl GrabbedKeyboardSet {
     fn scan_and_grab(&mut self, input_root: &Path) -> io::Result<()> {
         let paths = event_device_paths(input_root)?;
-        let existing: HashSet<PathBuf> =
-            self.keyboards.iter().map(|kb| kb.path.clone()).collect();
+        let existing: HashSet<PathBuf> = self.keyboards.iter().map(|kb| kb.path.clone()).collect();
 
         for path in paths {
             if existing.contains(&path) {
