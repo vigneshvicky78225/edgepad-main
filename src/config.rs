@@ -1301,11 +1301,12 @@ fn validate_slider_step(parsed: f32, name: &str) -> Result<f32, String> {
 }
 
 fn validate_press_hold_duration_ms(parsed: u64, name: &str) -> Result<u64, String> {
-    if parsed < MIN_PRESS_HOLD_DURATION_MS || parsed > MAX_PRESS_HOLD_DURATION_MS {
+    if !(MIN_PRESS_HOLD_DURATION_MS..=MAX_PRESS_HOLD_DURATION_MS).contains(&parsed) {
         return Err(format!(
             "{name} must be between {MIN_PRESS_HOLD_DURATION_MS} and {MAX_PRESS_HOLD_DURATION_MS}"
         ));
     }
+
     Ok(parsed)
 }
 
