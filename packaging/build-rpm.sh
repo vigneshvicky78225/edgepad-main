@@ -34,6 +34,7 @@ echo "==> Creating source tarball edgepad-${VERSION}.tar.gz..."
 tar --exclude-vcs \
     --exclude='./target' \
     --exclude='./rpmbuild' \
+    --exclude='./.venv' \
     --exclude='__pycache__' \
     --exclude='*.pyc' \
     -czf "${RPMBUILD_DIR}/SOURCES/edgepad-${VERSION}.tar.gz" \
@@ -46,6 +47,7 @@ cp "${SCRIPT_DIR}/edgepad.spec" "${RPMBUILD_DIR}/SPECS/"
 echo "==> Running rpmbuild..."
 rpmbuild -ba --nodeps \
     --define "_topdir ${RPMBUILD_DIR}" \
+    --define "_tmppath ${TMPDIR:-/tmp}" \
     "${RPMBUILD_DIR}/SPECS/edgepad.spec"
 
 echo ""

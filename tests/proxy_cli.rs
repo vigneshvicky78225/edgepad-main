@@ -408,7 +408,7 @@ fn write_proxy_config(path: &std::path::Path, device: &std::path::Path) {
             r#"
 device = "{}"
 edge_width = 0.17
-tap_min_duration_ms = 120
+press_hold_duration_ms = 600
 swipe_min_distance = 0.03
 
 [[sliders]]

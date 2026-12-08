@@ -21,8 +21,8 @@ VALID_EDGE_ZONES = ["left", "right", "top", "bottom"]
 VALID_CORNER_ZONES = ["top-left", "top-right", "bottom-left", "bottom-right"]
 VALID_ZONES = VALID_EDGE_ZONES + VALID_CORNER_ZONES
 VALID_SWIPE_DIRECTIONS = ["up", "down", "left", "right"]
-VALID_TAP_DIRECTIONS = ["tap", "double-tap"]
-VALID_DIRECTIONS = VALID_SWIPE_DIRECTIONS + VALID_TAP_DIRECTIONS
+VALID_PRESS_HOLD_DIRECTIONS = ["press-hold"]
+VALID_DIRECTIONS = VALID_SWIPE_DIRECTIONS + VALID_PRESS_HOLD_DIRECTIONS
 
 MEDIA_ACTION_KEYS = {
     "play_pause": "KEY_PLAYPAUSE",
@@ -81,14 +81,14 @@ def detect_workspace_support() -> dict[str, Any]:
         }
 
 
-def default_tap_actions() -> list[dict[str, Any]]:
-    """Returns recommended default tap actions for Left, Right, and Top zones."""
+def default_press_hold_actions() -> list[dict[str, Any]]:
+    """Returns recommended default Press & Hold actions for edges and corners."""
     return [
         {
             "name": "Mute Audio",
             "enabled": True,
             "edge": "left",
-            "direction": "tap",
+            "direction": "press-hold",
             "fingers": 1,
             "action": {
                 "type": "key",
@@ -100,7 +100,7 @@ def default_tap_actions() -> list[dict[str, Any]]:
             "name": "Play / Pause",
             "enabled": True,
             "edge": "top",
-            "direction": "tap",
+            "direction": "press-hold",
             "fingers": 1,
             "action": {
                 "type": "media",
@@ -110,23 +110,10 @@ def default_tap_actions() -> list[dict[str, Any]]:
             },
         },
         {
-            "name": "Stop Media",
-            "enabled": True,
-            "edge": "top",
-            "direction": "double-tap",
-            "fingers": 1,
-            "action": {
-                "type": "media",
-                "media_action": "stop",
-                "key": "KEY_STOPCD",
-                "repeat": 1,
-            },
-        },
-        {
             "name": "Display Toggle",
             "enabled": True,
             "edge": "right",
-            "direction": "tap",
+            "direction": "press-hold",
             "fingers": 1,
             "action": {
                 "type": "key",
@@ -137,14 +124,14 @@ def default_tap_actions() -> list[dict[str, Any]]:
     ]
 
 
-def default_corner_tap_actions() -> list[dict[str, Any]]:
-    """Returns recommended default corner double-tap actions."""
+def default_corner_press_hold_actions() -> list[dict[str, Any]]:
+    """Returns recommended default corner Press & Hold actions."""
     return [
         {
             "name": "Mute Microphone",
             "enabled": True,
             "edge": "top-left",
-            "direction": "double-tap",
+            "direction": "press-hold",
             "keys": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_M"],
             "action": {"type": "shortcut", "keys": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_M"]},
         },
@@ -152,7 +139,7 @@ def default_corner_tap_actions() -> list[dict[str, Any]]:
             "name": "Close Window",
             "enabled": True,
             "edge": "top-right",
-            "direction": "double-tap",
+            "direction": "press-hold",
             "keys": ["KEY_LEFTALT", "KEY_F4"],
             "action": {"type": "shortcut", "keys": ["KEY_LEFTALT", "KEY_F4"]},
         },
@@ -160,7 +147,7 @@ def default_corner_tap_actions() -> list[dict[str, Any]]:
             "name": "Application Launcher",
             "enabled": True,
             "edge": "bottom-left",
-            "direction": "double-tap",
+            "direction": "press-hold",
             "keys": ["KEY_LEFTMETA"],
             "action": {"type": "shortcut", "keys": ["KEY_LEFTMETA"]},
         },
@@ -168,7 +155,7 @@ def default_corner_tap_actions() -> list[dict[str, Any]]:
             "name": "Open Terminal",
             "enabled": True,
             "edge": "bottom-right",
-            "direction": "double-tap",
+            "direction": "press-hold",
             "keys": ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"],
             "action": {"type": "shortcut", "keys": ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"]},
         },
@@ -222,13 +209,11 @@ DEFAULT_HITBOX_CONFIG: dict[str, Any] = {
 }
 
 DEFAULT_GESTURE_CONFIG: dict[str, Any] = {
+    "press_hold_enabled": True,
+    "press_hold_duration_ms": 600,
+    "press_hold_max_movement": 0.04,
     "swipe_min_distance": 0.08,
     "swipe_max_drift": 0.04,
-    "tap_max_movement": 0.04,
-    "tap_min_duration_ms": 40,
-    "tap_max_duration_ms": 200,
-    "double_tap_timeout_ms": 300,
-    "double_tap_max_distance": 0.08,
     "cooldown_ms": 250,
 }
 
@@ -241,19 +226,15 @@ def default_preset_config() -> dict[str, Any]:
         "gesture": copy.deepcopy(DEFAULT_GESTURE_CONFIG),
         "edge_width": 0.12,
         "corner_hitbox": 0.15,
+        "press_hold_enabled": True,
+        "press_hold_duration_ms": 600,
+        "press_hold_max_movement": 0.04,
         "swipe_min_distance": 0.08,
         "swipe_max_drift": 0.04,
-        "tap_max_movement": 0.04,
-        "tap_min_duration_ms": 40,
-        "tap_max_duration_ms": 200,
-        "double_tap_timeout_ms": 300,
-        "double_tap_max_distance": 0.08,
         "engine": {
             "min_travel": 232,
             "max_drift": 116,
             "cooldown_ms": 250,
-            "tap_max_duration_ms": 200,
-            "tap_max_movement": 116,
         },
         "gestures": [
             {
@@ -340,6 +321,14 @@ def validate_gesture_config(gesture: dict[str, Any]) -> tuple[bool, list[str]]:
     """Validates gesture recognition thresholds and timings independently."""
     errors: list[str] = []
 
+    hold_dur = gesture.get("press_hold_duration_ms", 600)
+    if not (300 <= hold_dur <= 1500):
+        errors.append(f"Gesture press_hold_duration_ms must be between 300 and 1500 ms (got {hold_dur})")
+
+    hold_mov = gesture.get("press_hold_max_movement", 0.04)
+    if not (0.005 <= hold_mov <= 0.30):
+        errors.append(f"Gesture press_hold_max_movement must be between 0.005 and 0.30 (got {hold_mov})")
+
     swipe_min = gesture.get("swipe_min_distance", 0.08)
     if not (0.01 <= swipe_min <= 0.50):
         errors.append(f"Gesture swipe_min_distance must be between 0.01 and 0.50 (got {swipe_min})")
@@ -347,27 +336,6 @@ def validate_gesture_config(gesture: dict[str, Any]) -> tuple[bool, list[str]]:
     max_drift = gesture.get("swipe_max_drift", 0.04)
     if not (0.005 <= max_drift <= 0.50):
         errors.append(f"Gesture swipe_max_drift must be between 0.005 and 0.50 (got {max_drift})")
-
-    tap_mov = gesture.get("tap_max_movement", 0.04)
-    if not (0.005 <= tap_mov <= 0.30):
-        errors.append(f"Gesture tap_max_movement must be between 0.005 and 0.30 (got {tap_mov})")
-
-    tap_min = gesture.get("tap_min_duration_ms", 40)
-    tap_max = gesture.get("tap_max_duration_ms", 200)
-    if tap_min < 0 or tap_min > 1000:
-        errors.append(f"Gesture tap_min_duration_ms must be between 0 and 1000 ms (got {tap_min})")
-    if tap_max < 10 or tap_max > 2000:
-        errors.append(f"Gesture tap_max_duration_ms must be between 10 and 2000 ms (got {tap_max})")
-    if tap_min >= tap_max:
-        errors.append(f"Gesture tap_min_duration_ms ({tap_min}) must be less than tap_max_duration_ms ({tap_max})")
-
-    dbl_timeout = gesture.get("double_tap_timeout_ms", 300)
-    if not (50 <= dbl_timeout <= 2000):
-        errors.append(f"Gesture double_tap_timeout_ms must be between 50 and 2000 ms (got {dbl_timeout})")
-
-    dbl_dist = gesture.get("double_tap_max_distance", 0.08)
-    if not (0.01 <= dbl_dist <= 0.50):
-        errors.append(f"Gesture double_tap_max_distance must be between 0.01 and 0.50 (got {dbl_dist})")
 
     cooldown = gesture.get("cooldown_ms", 250)
     if not (0 <= cooldown <= 2000):
@@ -496,6 +464,18 @@ class ConfigManager:
         gesture = copy.deepcopy(DEFAULT_GESTURE_CONFIG)
         if "gesture" in raw and isinstance(raw["gesture"], dict):
             g = raw["gesture"]
+            if "press_hold_enabled" in g:
+                gesture["press_hold_enabled"] = bool(g["press_hold_enabled"])
+            if "press_hold_duration_ms" in g:
+                try:
+                    gesture["press_hold_duration_ms"] = max(300, min(1500, int(g["press_hold_duration_ms"])))
+                except (ValueError, TypeError):
+                    pass
+            if "press_hold_max_movement" in g:
+                try:
+                    gesture["press_hold_max_movement"] = max(0.005, min(0.30, float(g["press_hold_max_movement"])))
+                except (ValueError, TypeError):
+                    pass
             if "swipe_min_distance" in g:
                 try:
                     gesture["swipe_min_distance"] = max(0.01, min(0.50, float(g["swipe_min_distance"])))
@@ -506,31 +486,6 @@ class ConfigManager:
                     gesture["swipe_max_drift"] = max(0.005, min(0.50, float(g["swipe_max_drift"])))
                 except (ValueError, TypeError):
                     pass
-            if "tap_max_movement" in g:
-                try:
-                    gesture["tap_max_movement"] = max(0.005, min(0.30, float(g["tap_max_movement"])))
-                except (ValueError, TypeError):
-                    pass
-            if "tap_min_duration_ms" in g:
-                try:
-                    gesture["tap_min_duration_ms"] = max(0, min(1000, int(g["tap_min_duration_ms"])))
-                except (ValueError, TypeError):
-                    pass
-            if "tap_max_duration_ms" in g:
-                try:
-                    gesture["tap_max_duration_ms"] = max(10, min(2000, int(g["tap_max_duration_ms"])))
-                except (ValueError, TypeError):
-                    pass
-            if "double_tap_timeout_ms" in g:
-                try:
-                    gesture["double_tap_timeout_ms"] = max(50, min(2000, int(g["double_tap_timeout_ms"])))
-                except (ValueError, TypeError):
-                    pass
-            if "double_tap_max_distance" in g:
-                try:
-                    gesture["double_tap_max_distance"] = max(0.01, min(0.50, float(g["double_tap_max_distance"])))
-                except (ValueError, TypeError):
-                    pass
             if "cooldown_ms" in g:
                 try:
                     gesture["cooldown_ms"] = max(0, min(2000, int(g["cooldown_ms"])))
@@ -538,6 +493,18 @@ class ConfigManager:
                     pass
         else:
             # Fallback to root or [engine] keys
+            if "press_hold_enabled" in raw:
+                gesture["press_hold_enabled"] = bool(raw["press_hold_enabled"])
+            if "press_hold_duration_ms" in raw:
+                try:
+                    gesture["press_hold_duration_ms"] = max(300, min(1500, int(raw["press_hold_duration_ms"])))
+                except (ValueError, TypeError):
+                    pass
+            if "press_hold_max_movement" in raw:
+                try:
+                    gesture["press_hold_max_movement"] = max(0.005, min(0.30, float(raw["press_hold_max_movement"])))
+                except (ValueError, TypeError):
+                    pass
             if "swipe_min_distance" in raw:
                 try:
                     gesture["swipe_min_distance"] = max(0.01, min(0.50, float(raw["swipe_min_distance"])))
@@ -562,44 +529,6 @@ class ConfigManager:
                 except (ValueError, TypeError):
                     pass
 
-            if "tap_max_movement" in raw:
-                try:
-                    gesture["tap_max_movement"] = max(0.005, min(0.30, float(raw["tap_max_movement"])))
-                except (ValueError, TypeError):
-                    pass
-            elif "engine" in raw and isinstance(raw["engine"], dict) and "tap_max_movement" in raw["engine"]:
-                try:
-                    tm = float(raw["engine"]["tap_max_movement"])
-                    gesture["tap_max_movement"] = max(0.005, min(0.30, tm / 2905.0 if tm > 1.0 else tm))
-                except (ValueError, TypeError):
-                    pass
-
-            if "tap_min_duration_ms" in raw:
-                try:
-                    gesture["tap_min_duration_ms"] = max(0, min(1000, int(raw["tap_min_duration_ms"])))
-                except (ValueError, TypeError):
-                    pass
-            if "tap_max_duration_ms" in raw:
-                try:
-                    gesture["tap_max_duration_ms"] = max(10, min(2000, int(raw["tap_max_duration_ms"])))
-                except (ValueError, TypeError):
-                    pass
-            elif "engine" in raw and isinstance(raw["engine"], dict) and "tap_max_duration_ms" in raw["engine"]:
-                try:
-                    gesture["tap_max_duration_ms"] = max(10, min(2000, int(raw["engine"]["tap_max_duration_ms"])))
-                except (ValueError, TypeError):
-                    pass
-
-            if "double_tap_timeout_ms" in raw:
-                try:
-                    gesture["double_tap_timeout_ms"] = max(50, min(2000, int(raw["double_tap_timeout_ms"])))
-                except (ValueError, TypeError):
-                    pass
-            if "double_tap_max_distance" in raw:
-                try:
-                    gesture["double_tap_max_distance"] = max(0.01, min(0.50, float(raw["double_tap_max_distance"])))
-                except (ValueError, TypeError):
-                    pass
             if "engine" in raw and isinstance(raw["engine"], dict) and "cooldown_ms" in raw["engine"]:
                 try:
                     gesture["cooldown_ms"] = max(0, min(2000, int(raw["engine"]["cooldown_ms"])))
@@ -607,20 +536,16 @@ class ConfigManager:
                     pass
 
         config["gesture"] = gesture
+        config["press_hold_enabled"] = gesture["press_hold_enabled"]
+        config["press_hold_duration_ms"] = gesture["press_hold_duration_ms"]
+        config["press_hold_max_movement"] = gesture["press_hold_max_movement"]
         config["swipe_min_distance"] = gesture["swipe_min_distance"]
         config["swipe_max_drift"] = gesture["swipe_max_drift"]
-        config["tap_max_movement"] = gesture["tap_max_movement"]
-        config["tap_min_duration_ms"] = gesture["tap_min_duration_ms"]
-        config["tap_max_duration_ms"] = gesture["tap_max_duration_ms"]
-        config["double_tap_timeout_ms"] = gesture["double_tap_timeout_ms"]
-        config["double_tap_max_distance"] = gesture["double_tap_max_distance"]
 
         raw_engine = raw.get("engine", {}) if isinstance(raw.get("engine"), dict) else {}
         config["engine"]["min_travel"] = int(raw_engine.get("min_travel", gesture["swipe_min_distance"] * 2905.0))
         config["engine"]["max_drift"] = int(raw_engine.get("max_drift", gesture["swipe_max_drift"] * 2905.0))
         config["engine"]["cooldown_ms"] = int(raw_engine.get("cooldown_ms", gesture["cooldown_ms"]))
-        config["engine"]["tap_max_duration_ms"] = int(raw_engine.get("tap_max_duration_ms", gesture["tap_max_duration_ms"]))
-        config["engine"]["tap_max_movement"] = int(raw_engine.get("tap_max_movement", gesture["tap_max_movement"] * 2905.0))
 
         # Encoder options
         encoder = {
@@ -656,15 +581,22 @@ class ConfigManager:
                     pass
         config["encoder"] = encoder
 
-        # Gestures
+        # Gestures (with migration of legacy tap/double-tap bindings)
         gestures = []
+        seen_press_hold_zones: set[str] = set()
         raw_gestures = raw.get("gestures", [])
         if isinstance(raw_gestures, list):
             for item in raw_gestures:
                 if not isinstance(item, dict):
                     continue
+                was_legacy_tap = str(item.get("direction", "")).lower() in ("tap", "double-tap")
                 rule = self._normalize_gesture(item)
                 if rule:
+                    if rule["direction"] == "press-hold":
+                        edge_key = str(rule.get("edge", ""))
+                        if edge_key in seen_press_hold_zones and was_legacy_tap:
+                            continue
+                        seen_press_hold_zones.add(edge_key)
                     gestures.append(rule)
         config["gestures"] = gestures
 
@@ -684,16 +616,15 @@ class ConfigManager:
 
     def _normalize_gesture(self, item: dict[str, Any]) -> dict[str, Any] | None:
         edge = str(item.get("zone") or item.get("edge") or "left").lower()
-        direction = str(item.get("direction", "up")).lower()
+        raw_direction = str(item.get("direction", "up")).lower()
+        direction = "press-hold" if raw_direction in ("tap", "double-tap") else raw_direction
         enabled = bool(item.get("enabled", True))
         fingers = int(item.get("fingers", 1))
 
         name = item.get("name")
         if not name:
-            if direction == "tap":
-                name = f"{edge.capitalize()} Single Tap"
-            elif direction == "double-tap":
-                name = f"{edge.capitalize()} Double Tap"
+            if direction == "press-hold":
+                name = f"{edge.capitalize()} Press & Hold"
             else:
                 name = f"{edge.capitalize()} swipe {direction}"
 
@@ -854,16 +785,16 @@ class ConfigManager:
 
             key = (edge, direction)
             if key in seen_gestures:
-                dir_label = "single tap" if direction == "tap" else ("double tap" if direction == "double-tap" else f"swipe {direction}")
+                dir_label = "press & hold" if direction == "press-hold" else f"swipe {direction}"
                 errors.append(f"Conflicting enabled gestures found on {edge} edge, {dir_label}")
             seen_gestures.add(key)
 
-            # Sliders only conflict with directional swipe gestures; taps and double-taps are explicitly permitted
+            # Sliders only conflict with directional swipe gestures; press-hold is explicitly permitted
             if edge in enabled_slider_zones and direction in VALID_SWIPE_DIRECTIONS:
-                errors.append(f"Gesture #{idx+1}: directional swipe on {edge} edge conflicts with active slider on {edge} edge (only taps are allowed on slider edges)")
+                errors.append(f"Gesture #{idx+1}: directional swipe on {edge} edge conflicts with active slider on {edge} edge (only press-hold is allowed on slider edges)")
 
-            if edge in VALID_CORNER_ZONES and direction != "double-tap":
-                errors.append(f"Gesture #{idx+1} '{g.get('name')}': Corner zones support double-tap only")
+            if edge in VALID_CORNER_ZONES and direction != "press-hold":
+                errors.append(f"Gesture #{idx+1} '{g.get('name')}': Corner zones support press-hold only")
 
             action = g.get("action", {})
             act_type = action.get("type", "log")
@@ -937,18 +868,15 @@ class ConfigManager:
         corner_w = float(hitbox.get("corner_width", config.get("corner_hitbox", 0.15)))
         corner_h = float(hitbox.get("corner_height", config.get("corner_hitbox", 0.15)))
 
+        press_hold_enabled = bool(gesture.get("press_hold_enabled", config.get("press_hold_enabled", True)))
+        press_hold_duration_ms = int(gesture.get("press_hold_duration_ms", config.get("press_hold_duration_ms", 600)))
+        press_hold_max_movement = float(gesture.get("press_hold_max_movement", config.get("press_hold_max_movement", 0.04)))
         swipe_min_distance = float(gesture.get("swipe_min_distance", config.get("swipe_min_distance", 0.08)))
         swipe_max_drift = float(gesture.get("swipe_max_drift", config.get("swipe_max_drift", 0.04)))
-        tap_max_movement = float(gesture.get("tap_max_movement", config.get("tap_max_movement", 0.04)))
-        tap_min_dur = int(gesture.get("tap_min_duration_ms", config.get("tap_min_duration_ms", 40)))
-        tap_max_dur = int(gesture.get("tap_max_duration_ms", config.get("tap_max_duration_ms", engine.get("tap_max_duration_ms", 200))))
-        double_tap_timeout = int(gesture.get("double_tap_timeout_ms", config.get("double_tap_timeout_ms", 300)))
-        double_tap_max_dist = float(gesture.get("double_tap_max_distance", config.get("double_tap_max_distance", 0.08)))
         cooldown_ms = int(gesture.get("cooldown_ms", engine.get("cooldown_ms", 250)))
 
         min_travel = int(engine.get("min_travel", swipe_min_distance * 2905.0))
         max_drift = int(engine.get("max_drift", swipe_max_drift * 2905.0))
-        tap_mov_raw = int(engine.get("tap_max_movement", tap_max_movement * 2905.0))
 
         lines = [
             "# Edgepad Configuration File",
@@ -957,13 +885,11 @@ class ConfigManager:
             f'device = "{config.get("device", "auto")}"',
             f'edge_width = {edge_width:.4f}',
             f'corner_hitbox = {corner_w:.2f}',
-            f'tap_min_duration_ms = {tap_min_dur}',
-            f'tap_max_duration_ms = {tap_max_dur}',
-            f'double_tap_timeout_ms = {double_tap_timeout}',
-            f'double_tap_max_distance = {double_tap_max_dist:.4f}',
+            f'press_hold_enabled = {str(press_hold_enabled).lower()}',
+            f'press_hold_duration_ms = {press_hold_duration_ms}',
+            f'press_hold_max_movement = {press_hold_max_movement:.4f}',
             f'swipe_min_distance = {swipe_min_distance:.4f}',
             f'swipe_max_drift = {swipe_max_drift:.4f}',
-            f'tap_max_movement = {tap_max_movement:.4f}',
             "",
             "[hitbox]",
             f'edge_width = {edge_width:.4f}',
@@ -975,21 +901,17 @@ class ConfigManager:
             f'corner_height = {corner_h:.4f}',
             "",
             "[gesture]",
+            f'press_hold_enabled = {str(press_hold_enabled).lower()}',
+            f'press_hold_duration_ms = {press_hold_duration_ms}',
+            f'press_hold_max_movement = {press_hold_max_movement:.4f}',
             f'swipe_min_distance = {swipe_min_distance:.4f}',
             f'swipe_max_drift = {swipe_max_drift:.4f}',
-            f'tap_max_movement = {tap_max_movement:.4f}',
-            f'tap_min_duration_ms = {tap_min_dur}',
-            f'tap_max_duration_ms = {tap_max_dur}',
-            f'double_tap_timeout_ms = {double_tap_timeout}',
-            f'double_tap_max_distance = {double_tap_max_dist:.4f}',
             f'cooldown_ms = {cooldown_ms}',
             "",
             "[engine]",
             f"min_travel = {min_travel}",
             f"max_drift = {max_drift}",
             f'cooldown_ms = {cooldown_ms}',
-            f'tap_max_duration_ms = {tap_max_dur}',
-            f'tap_max_movement = {tap_mov_raw}',
             "",
             "[encoder]",
             f'enabled = {str(config.get("encoder", {}).get("enabled", True)).lower()}',
@@ -1177,19 +1099,15 @@ class ConfigManager:
             current["gesture"] = copy.deepcopy(DEFAULT_GESTURE_CONFIG)
         current["gesture"].update(gesture_data)
         g = current["gesture"]
+        current["press_hold_enabled"] = g.get("press_hold_enabled", True)
+        current["press_hold_duration_ms"] = g.get("press_hold_duration_ms", 600)
+        current["press_hold_max_movement"] = g.get("press_hold_max_movement", 0.04)
         current["swipe_min_distance"] = g.get("swipe_min_distance", 0.08)
         current["swipe_max_drift"] = g.get("swipe_max_drift", 0.04)
-        current["tap_max_movement"] = g.get("tap_max_movement", 0.04)
-        current["tap_min_duration_ms"] = g.get("tap_min_duration_ms", 40)
-        current["tap_max_duration_ms"] = g.get("tap_max_duration_ms", 200)
-        current["double_tap_timeout_ms"] = g.get("double_tap_timeout_ms", 300)
-        current["double_tap_max_distance"] = g.get("double_tap_max_distance", 0.08)
         if "engine" in current and isinstance(current["engine"], dict):
             current["engine"]["min_travel"] = int(current["swipe_min_distance"] * 2905.0)
             current["engine"]["max_drift"] = int(current["swipe_max_drift"] * 2905.0)
             current["engine"]["cooldown_ms"] = g.get("cooldown_ms", 250)
-            current["engine"]["tap_max_duration_ms"] = current["tap_max_duration_ms"]
-            current["engine"]["tap_max_movement"] = int(current["tap_max_movement"] * 2905.0)
         self._current_config = current
         return True, None
 
@@ -1204,18 +1122,14 @@ class ConfigManager:
         """Restores gesture calibration to factory defaults without affecting hitboxes."""
         self._current_config["gesture"] = copy.deepcopy(DEFAULT_GESTURE_CONFIG)
         g = self._current_config["gesture"]
+        self._current_config["press_hold_enabled"] = g["press_hold_enabled"]
+        self._current_config["press_hold_duration_ms"] = g["press_hold_duration_ms"]
+        self._current_config["press_hold_max_movement"] = g["press_hold_max_movement"]
         self._current_config["swipe_min_distance"] = g["swipe_min_distance"]
         self._current_config["swipe_max_drift"] = g["swipe_max_drift"]
-        self._current_config["tap_max_movement"] = g["tap_max_movement"]
-        self._current_config["tap_min_duration_ms"] = g["tap_min_duration_ms"]
-        self._current_config["tap_max_duration_ms"] = g["tap_max_duration_ms"]
-        self._current_config["double_tap_timeout_ms"] = g["double_tap_timeout_ms"]
-        self._current_config["double_tap_max_distance"] = g["double_tap_max_distance"]
         if "engine" in self._current_config and isinstance(self._current_config["engine"], dict):
             self._current_config["engine"]["min_travel"] = int(g["swipe_min_distance"] * 2905.0)
             self._current_config["engine"]["max_drift"] = int(g["swipe_max_drift"] * 2905.0)
             self._current_config["engine"]["cooldown_ms"] = g.get("cooldown_ms", 250)
-            self._current_config["engine"]["tap_max_duration_ms"] = g["tap_max_duration_ms"]
-            self._current_config["engine"]["tap_max_movement"] = int(g["tap_max_movement"] * 2905.0)
         return copy.deepcopy(self._current_config["gesture"])
 

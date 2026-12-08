@@ -23,8 +23,7 @@ fn test_engine(left: f32, right: f32, top: f32, bottom: f32, encoder_step: f32) 
     options.encoder.step_size = encoder_step;
     options.encoder.dead_zone = 0.0;
     options.active_zones = ZoneSet::all_with_corners();
-    options.single_tap_zones = ZoneSet::all();
-    options.double_tap_zones = ZoneSet::all_with_corners();
+    options.press_hold_zones = ZoneSet::all_with_corners();
 
     Engine::with_options(
         test_capabilities(),
@@ -451,24 +450,24 @@ fn corner_double_tap_recognition_does_not_trigger_from_taps_outside_corner() {
         )
         .unwrap();
 
-    // Must NOT recognize double tap
-    let double_taps: Vec<_> = out_down2
+    // Must NOT recognize press-hold
+    let press_holds: Vec<_> = out_down2
         .gestures
         .into_iter()
         .chain(out_up2.gestures)
-        .filter(|g| g.direction == GestureDirection::DoubleTap)
+        .filter(|g| g.direction == GestureDirection::PressHold)
         .collect();
     assert!(
-        double_taps.is_empty(),
-        "Double-tap must NOT trigger from tap outside configured corner region"
+        press_holds.is_empty(),
+        "Press & Hold must NOT trigger from outside configured corner region"
     );
 }
 
 #[test]
-fn corner_tap_moving_outside_corner_cancels_and_rejects_double_tap() {
+fn corner_hold_moving_outside_corner_cancels_and_rejects_press_hold() {
     let mut engine = test_engine(0.10, 0.10, 0.10, 0.10, 50.0);
 
-    // First tap: inside TopLeft corner (x=50, y=50), then moves to (200, 200) before lifting
+    // Touch inside TopLeft corner (x=50, y=50), then move to (200, 200) before threshold
     engine
         .process_frame_at(
             &[
@@ -481,7 +480,7 @@ fn corner_tap_moving_outside_corner_cancels_and_rejects_double_tap() {
         )
         .unwrap();
 
-    // Move out of corner before lifting:
+    // Move out of corner before threshold:
     let out_exit = engine
         .process_frame_at(
             &[Event::slot(0), Event::x(200), Event::y(200)],
@@ -490,41 +489,10 @@ fn corner_tap_moving_outside_corner_cancels_and_rejects_double_tap() {
         .unwrap();
     assert_eq!(out_exit.cancellations.len(), 1);
 
-    // Release first tap
-    engine
-        .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1050),
-        )
-        .unwrap();
-
-    // Attempt second tap inside TopLeft corner (x=50, y=50)
-    engine
-        .process_frame_at(
-            &[
-                Event::slot(0),
-                Event::tracking_id(81),
-                Event::x(50),
-                Event::y(50),
-            ],
-            Duration::from_millis(1150),
-        )
-        .unwrap();
-    let out_up2 = engine
-        .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1200),
-        )
-        .unwrap();
-
-    let double_taps: Vec<_> = out_up2
-        .gestures
-        .into_iter()
-        .filter(|g| g.direction == GestureDirection::DoubleTap)
-        .collect();
+    let after_threshold = engine.advance_time(Duration::from_millis(1700));
     assert!(
-        double_taps.is_empty(),
-        "Double tap must NOT trigger when first tap exited corner hitbox"
+        after_threshold.gestures.is_empty(),
+        "Press & Hold must NOT trigger after exiting corner hitbox"
     );
 }
 

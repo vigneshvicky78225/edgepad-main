@@ -1395,7 +1395,7 @@ mod tests {
             pending: Some(ProxyRecognitionConfig {
                 edge_widths: EdgeWidths::all(0.20),
                 engine_options: EngineOptions {
-                    tap_min_duration: Duration::from_millis(120),
+                    press_hold_duration: Duration::from_millis(600),
                     swipe_min_distance: 0.05,
                     ..EngineOptions::default()
                 },
@@ -1428,27 +1428,28 @@ mod tests {
                 Duration::from_millis(1000),
             )
             .expect("reload should preserve retained Type-B axes");
-        let released = engine
+        let confirmed = engine.advance_time(Duration::from_millis(1600));
+        assert_eq!(confirmed.gestures.len(), 1);
+        assert_eq!(confirmed.gestures[0].zone, Zone::Left);
+        assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
+        engine
             .process_frame_at(
                 &[Event::slot(0), Event::tracking_id(-1)],
-                Duration::from_millis(1130),
+                Duration::from_millis(1700),
             )
             .expect("retained-position contact should release");
-        assert_eq!(released.gestures[0].zone, Zone::Left);
-        assert_eq!(released.gestures[0].direction, GestureDirection::Tap);
     }
 
     #[test]
-    fn recognition_deadline_wakes_and_releases_pending_single_tap_without_input() {
+    fn recognition_deadline_wakes_and_confirms_press_hold_without_input() {
         let capabilities = test_capabilities();
         let options = EngineOptions {
-            double_tap_zones: ZoneSet::from_zones([Zone::Left]),
-            single_tap_zones: ZoneSet::from_zones([Zone::Left]),
+            press_hold_zones: ZoneSet::from_zones([Zone::Left]),
             ..EngineOptions::default()
         };
         let mut engine =
             Engine::with_options(capabilities, EdgeWidths::all(0.10), Vec::new(), options);
-        engine
+        let down = engine
             .process_frame_at(
                 &[
                     Event::slot(0),
@@ -1458,31 +1459,25 @@ mod tests {
                 ],
                 Duration::from_millis(1000),
             )
-            .expect("tap should start");
-        let released = engine
-            .process_frame_at(
-                &[Event::slot(0), Event::tracking_id(-1)],
-                Duration::from_millis(1060),
-            )
-            .expect("tap should release");
-        assert!(released.gestures.is_empty());
+            .expect("press-hold should start");
+        assert!(down.gestures.is_empty());
 
         let wall_start = Instant::now();
         let mut timer = RecognitionDeadline::default();
-        timer.sync(&engine, Some(Duration::from_millis(1060)), wall_start);
+        timer.sync(&engine, Some(Duration::from_millis(1000)), wall_start);
         assert_eq!(
             timer.poll_timeout(wall_start),
-            Some(Duration::from_millis(300))
+            Some(Duration::from_millis(600))
         );
         assert!(timer
-            .take_due(wall_start + Duration::from_millis(299))
+            .take_due(wall_start + Duration::from_millis(599))
             .is_none());
         let input_deadline = timer
-            .take_due(wall_start + Duration::from_millis(300))
+            .take_due(wall_start + Duration::from_millis(600))
             .expect("timer should wake at the engine deadline");
         let routed = route_recognition_deadline(&mut engine, input_deadline);
         assert_eq!(routed.gestures.len(), 1);
-        assert_eq!(routed.gestures[0].direction, GestureDirection::Tap);
+        assert_eq!(routed.gestures[0].direction, GestureDirection::PressHold);
     }
 
     #[test]
@@ -1493,9 +1488,8 @@ mod tests {
             EdgeWidths::all(0.10),
             Vec::new(),
             EngineOptions {
-                double_tap_timeout: Duration::from_millis(1500),
-                double_tap_zones: ZoneSet::from_zones([Zone::Left]),
-                single_tap_zones: ZoneSet::from_zones([Zone::Left]),
+                press_hold_duration: Duration::from_millis(1500),
+                press_hold_zones: ZoneSet::from_zones([Zone::Left]),
                 ..EngineOptions::default()
             },
         );
@@ -1509,13 +1503,7 @@ mod tests {
                 ],
                 Duration::from_millis(1000),
             )
-            .expect("tap should start");
-        engine
-            .process_frame_at(
-                &[Event::slot(0), Event::tracking_id(-1)],
-                Duration::from_millis(1060),
-            )
-            .expect("tap should become pending");
+            .expect("press-hold should start");
 
         let limit = ProxyRunLimit::Frames {
             frame_boundaries: 1,
@@ -1524,11 +1512,10 @@ mod tests {
         let mut stopper = ProxyLoopStopper::new(&limit);
         let wall_start = Instant::now();
         let mut timer = RecognitionDeadline::default();
-        timer.sync(&engine, Some(Duration::from_millis(1060)), wall_start);
+        timer.sync(&engine, Some(Duration::from_millis(1000)), wall_start);
 
         assert!(!stopper.observe_frame_boundary(true));
         assert!(stopper.is_draining());
-        assert!(sync_physical_drain_deadline(None, &stopper, false, wall_start).is_none());
         assert_eq!(
             timer.poll_timeout(wall_start),
             Some(Duration::from_millis(1500))
@@ -1536,10 +1523,10 @@ mod tests {
 
         let input_deadline = timer
             .take_due(wall_start + Duration::from_millis(1500))
-            .expect("recognition deadline should remain armed beyond the safety drain interval");
+            .expect("recognition deadline should remain armed");
         let routed = route_recognition_deadline(&mut engine, input_deadline);
         assert_eq!(routed.gestures.len(), 1);
-        assert_eq!(routed.gestures[0].direction, GestureDirection::Tap);
+        assert_eq!(routed.gestures[0].direction, GestureDirection::PressHold);
         assert!(stopper.observe_idle_poll(false));
     }
 
@@ -1560,7 +1547,7 @@ mod tests {
     }
 
     #[test]
-    fn recognition_reload_waits_for_pending_tap_deadline() {
+    fn recognition_reload_waits_for_active_press_hold() {
         let capabilities = test_capabilities();
         let config = ProxyLoopConfig {
             capabilities,
@@ -1575,8 +1562,7 @@ mod tests {
             config.edge_widths,
             Vec::new(),
             EngineOptions {
-                double_tap_zones: ZoneSet::from_zones([Zone::Left]),
-                single_tap_zones: ZoneSet::from_zones([Zone::Left]),
+                press_hold_zones: ZoneSet::from_zones([Zone::Left]),
                 ..EngineOptions::default()
             },
         );
@@ -1590,13 +1576,7 @@ mod tests {
                 ],
                 Duration::from_millis(1000),
             )
-            .expect("tap should start");
-        engine
-            .process_frame_at(
-                &[Event::slot(0), Event::tracking_id(-1)],
-                Duration::from_millis(1060),
-            )
-            .expect("tap should release");
+            .expect("press-hold should start");
         let mut handler = ReloadingGestureHandler {
             pending: Some(ProxyRecognitionConfig {
                 edge_widths: EdgeWidths::all(0.20),
@@ -1608,12 +1588,18 @@ mod tests {
 
         assert!(!apply_pending_recognition_reload(
             &mut engine,
-            false,
+            true,
             &mut handler
         ));
         assert_eq!(handler.reload_polls, 0);
 
-        engine.advance_time(Duration::from_millis(1360));
+        engine.advance_time(Duration::from_millis(1600));
+        engine
+            .process_frame_at(
+                &[Event::slot(0), Event::tracking_id(-1)],
+                Duration::from_millis(1650),
+            )
+            .expect("release should succeed");
         assert!(apply_pending_recognition_reload(
             &mut engine,
             false,

@@ -7,7 +7,7 @@ fn release_example_config_parses_and_uses_axis_appropriate_gestures() {
         .expect("release example config should parse");
 
     assert_eq!(config.device, DeviceConfig::Auto);
-    assert_eq!(config.gestures.len(), 8);
+    assert_eq!(config.gestures.len(), 7);
     assert_eq!(config.sliders.len(), 2);
 
     for slider in &config.sliders {
@@ -24,8 +24,8 @@ fn release_example_config_parses_and_uses_axis_appropriate_gestures() {
         match binding.zone {
             Zone::Left | Zone::Right => {
                 assert!(
-                    matches!(binding.direction, GestureDirection::Tap),
-                    "side zones with sliders should only use tap gestures: {binding:?}"
+                    matches!(binding.direction, GestureDirection::PressHold),
+                    "side zones with sliders should only use press-hold gestures: {binding:?}"
                 );
             }
             Zone::Top => {
@@ -34,10 +34,9 @@ fn release_example_config_parses_and_uses_axis_appropriate_gestures() {
                         binding.direction,
                         GestureDirection::Left
                             | GestureDirection::Right
-                            | GestureDirection::Tap
-                            | GestureDirection::DoubleTap
+                            | GestureDirection::PressHold
                     ),
-                    "top examples should use horizontal or tap gestures: {binding:?}"
+                    "top examples should use horizontal or press-hold gestures: {binding:?}"
                 );
             }
             Zone::Bottom => {
@@ -51,8 +50,8 @@ fn release_example_config_parses_and_uses_axis_appropriate_gestures() {
             }
             Zone::TopLeft | Zone::TopRight | Zone::BottomLeft | Zone::BottomRight => {
                 assert!(
-                    matches!(binding.direction, GestureDirection::DoubleTap),
-                    "corner zones should only use double-tap gestures: {binding:?}"
+                    matches!(binding.direction, GestureDirection::PressHold),
+                    "corner zones should only use press-hold gestures: {binding:?}"
                 );
             }
         }

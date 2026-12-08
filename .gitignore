@@ -1,6 +1,9 @@
 /target/
 /.direnv/
+/.venv/
 /result
 /result-*
+__pycache__/
+*.pyc
 *.swp
 .DS_Store

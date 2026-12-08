@@ -24,6 +24,7 @@ pub mod keyboard;
 pub mod notify;
 pub mod proxy;
 pub mod raw;
+pub mod shortcut_recorder;
 pub mod status;
 pub mod uinput;
 
@@ -35,11 +36,11 @@ pub mod core {
     use std::collections::BTreeSet;
     use std::time::Duration;
 
-    pub const DEFAULT_TAP_MIN_DURATION_MS: u64 = 40;
-    pub const DEFAULT_TAP_MAX_DURATION_MS: u64 = 180;
-    pub const DEFAULT_TAP_MAX_MOVEMENT: f32 = 0.02;
-    pub const DEFAULT_DOUBLE_TAP_TIMEOUT_MS: u64 = 300;
-    pub const DEFAULT_DOUBLE_TAP_MAX_DISTANCE: f32 = 0.08;
+    pub const DEFAULT_PRESS_HOLD_ENABLED: bool = true;
+    pub const DEFAULT_PRESS_HOLD_DURATION_MS: u64 = 600;
+    pub const MIN_PRESS_HOLD_DURATION_MS: u64 = 300;
+    pub const MAX_PRESS_HOLD_DURATION_MS: u64 = 1500;
+    pub const DEFAULT_PRESS_HOLD_MAX_MOVEMENT: f32 = 0.04;
     pub const DEFAULT_SWIPE_MIN_DISTANCE: f32 = 0.02;
     pub const DEFAULT_SWIPE_MAX_DRIFT: f32 = 1.0;
     pub const DEFAULT_CORNER_HITBOX: f32 = 0.15;
@@ -142,8 +143,7 @@ pub mod core {
         Down,
         Left,
         Right,
-        Tap,
-        DoubleTap,
+        PressHold,
     }
 
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -215,15 +215,12 @@ pub mod core {
 
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct EngineOptions {
-        pub tap_min_duration: Duration,
-        pub tap_max_duration: Duration,
-        pub tap_max_movement: f32,
+        pub press_hold_enabled: bool,
+        pub press_hold_duration: Duration,
+        pub press_hold_max_movement: f32,
         pub swipe_min_distance: f32,
         pub swipe_max_drift: f32,
-        pub double_tap_timeout: Duration,
-        pub double_tap_max_distance: f32,
-        pub double_tap_zones: ZoneSet,
-        pub single_tap_zones: ZoneSet,
+        pub press_hold_zones: ZoneSet,
         pub active_zones: ZoneSet,
         pub encoder: crate::encoder::EncoderConfig,
         pub corner_hitbox: f32,
@@ -234,15 +231,12 @@ pub mod core {
     impl Default for EngineOptions {
         fn default() -> Self {
             Self {
-                tap_min_duration: Duration::from_millis(DEFAULT_TAP_MIN_DURATION_MS),
-                tap_max_duration: Duration::from_millis(DEFAULT_TAP_MAX_DURATION_MS),
-                tap_max_movement: DEFAULT_TAP_MAX_MOVEMENT,
+                press_hold_enabled: DEFAULT_PRESS_HOLD_ENABLED,
+                press_hold_duration: Duration::from_millis(DEFAULT_PRESS_HOLD_DURATION_MS),
+                press_hold_max_movement: DEFAULT_PRESS_HOLD_MAX_MOVEMENT,
                 swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
                 swipe_max_drift: DEFAULT_SWIPE_MAX_DRIFT,
-                double_tap_timeout: Duration::from_millis(DEFAULT_DOUBLE_TAP_TIMEOUT_MS),
-                double_tap_max_distance: DEFAULT_DOUBLE_TAP_MAX_DISTANCE,
-                double_tap_zones: ZoneSet::default(),
-                single_tap_zones: ZoneSet::all(),
+                press_hold_zones: ZoneSet::all_with_corners(),
                 active_zones: ZoneSet::all(),
                 encoder: crate::encoder::EncoderConfig {
                     enabled: false,
@@ -338,9 +332,17 @@ pub mod core {
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum ContactPhase {
-        TapCandidate,
+        Stationary,
         Motion,
         ConsumedBySlider,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PressHoldState {
+        Idle,
+        Tracking,
+        HoldConfirmed,
+        Cancelled,
     }
 
     #[derive(Debug, Clone)]
@@ -349,6 +351,7 @@ pub mod core {
         tracking_id: Option<i32>,
         ownership: Ownership,
         contact_phase: ContactPhase,
+        press_hold_state: PressHoldState,
         start_x: Option<i32>,
         start_y: Option<i32>,
         current_x: Option<i32>,
@@ -357,8 +360,6 @@ pub mod core {
         retained_y: Option<i32>,
         began_in_frame: bool,
         started_at: Option<Duration>,
-        tap_sequence_eligible: bool,
-        tap_sequence_match: bool,
         slider_anchor: Option<f32>,
         held_events: Vec<Event>,
         encoder: Option<crate::encoder::EncoderAccumulator>,
@@ -370,7 +371,8 @@ pub mod core {
                 active: false,
                 tracking_id: None,
                 ownership: Ownership::Unknown,
-                contact_phase: ContactPhase::TapCandidate,
+                contact_phase: ContactPhase::Stationary,
+                press_hold_state: PressHoldState::Idle,
                 start_x: None,
                 start_y: None,
                 current_x: None,
@@ -379,31 +381,11 @@ pub mod core {
                 retained_y: None,
                 began_in_frame: false,
                 started_at: None,
-                tap_sequence_eligible: true,
-                tap_sequence_match: false,
                 slider_anchor: None,
                 held_events: Vec::new(),
                 encoder: None,
             }
         }
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    struct PendingTap {
-        gesture: Gesture,
-        released_at: Duration,
-        x: i32,
-        y: i32,
-        emit_single: bool,
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    struct ClassifiedContact {
-        gesture: Gesture,
-        sequence_match: bool,
-        sequence_eligible: bool,
-        x: Option<i32>,
-        y: Option<i32>,
     }
 
     impl SlotState {
@@ -420,31 +402,41 @@ pub mod core {
             };
         }
 
-        fn observe_position(&mut self, capabilities: Capabilities, tap_max_movement: f32) {
-            if self.contact_phase != ContactPhase::TapCandidate {
+        fn observe_position(
+            &mut self,
+            capabilities: Capabilities,
+            press_hold_max_movement: f32,
+        ) {
+            if self.contact_phase != ContactPhase::Stationary {
                 return;
             }
 
             let moved_x = match (self.start_x, self.current_x) {
                 (Some(start), Some(current)) => {
-                    capabilities.x.normalize_delta(start, current).abs() >= tap_max_movement
+                    capabilities.x.normalize_delta(start, current).abs() > press_hold_max_movement
                 }
                 _ => false,
             };
             let moved_y = match (self.start_y, self.current_y) {
                 (Some(start), Some(current)) => {
-                    capabilities.y.normalize_delta(start, current).abs() >= tap_max_movement
+                    capabilities.y.normalize_delta(start, current).abs() > press_hold_max_movement
                 }
                 _ => false,
             };
 
             if moved_x || moved_y {
                 self.contact_phase = ContactPhase::Motion;
+                if self.press_hold_state == PressHoldState::Tracking {
+                    self.press_hold_state = PressHoldState::Cancelled;
+                }
             }
         }
 
         fn consume_by_slider(&mut self) {
             self.contact_phase = ContactPhase::ConsumedBySlider;
+            if self.press_hold_state == PressHoldState::Tracking {
+                self.press_hold_state = PressHoldState::Cancelled;
+            }
         }
     }
 
@@ -452,7 +444,7 @@ pub mod core {
     ///
     /// Feed complete frames with [`Self::process_frame_at`]. The caller must also
     /// service [`Self::next_deadline`] through [`Self::advance_time`] when no input
-    /// arrives, or a pending single tap can wait indefinitely.
+    /// arrives so Press & Hold timers fire on time.
     #[derive(Debug, Clone)]
     pub struct Engine {
         caps: Capabilities,
@@ -463,7 +455,6 @@ pub mod core {
         pressed_physical_buttons: BTreeSet<u16>,
         current_slot: i32,
         slots: Vec<SlotState>,
-        pending_tap: Option<PendingTap>,
     }
 
     impl Engine {
@@ -484,7 +475,6 @@ pub mod core {
                 buttonpad: false,
                 pressed_physical_buttons: BTreeSet::new(),
                 slots: vec![SlotState::default(); slot_count],
-                pending_tap: None,
             }
         }
 
@@ -518,7 +508,7 @@ pub mod core {
             options: EngineOptions,
         ) {
             assert!(
-                self.slots.iter().all(|slot| !slot.active) && self.pending_tap.is_none(),
+                self.slots.iter().all(|slot| !slot.active),
                 "recognition reconfiguration requires an idle engine"
             );
             validate_slider_specs(&sliders);
@@ -573,8 +563,8 @@ pub mod core {
             self.pressed_physical_buttons.iter().copied().collect()
         }
 
-        /// Process an untimed frame. Tap-duration checks are skipped and double
-        /// taps cannot form; use `process_frame_at` when timestamps are available.
+        /// Process an untimed frame. Press & Hold timers require timestamps;
+        /// use `process_frame_at` when timestamps are available.
         pub fn process_frame(&mut self, frame: &[Event]) -> Result<FrameOutput, SlotError> {
             self.process_frame_with_time(frame, None)
         }
@@ -590,40 +580,32 @@ pub mod core {
         }
 
         pub fn next_deadline(&self) -> Option<Duration> {
-            let pending = self.pending_tap?;
-            if let Some(second_tap_deadline) = self.matching_contact_deadline() {
-                return Some(second_tap_deadline);
+            if !self.options.press_hold_enabled {
+                return None;
             }
-            Some(
-                pending
-                    .released_at
-                    .saturating_add(self.options.double_tap_timeout),
-            )
+            self.slots
+                .iter()
+                .filter(|slot| {
+                    slot.active
+                        && matches!(slot.ownership, Ownership::Claimed(zone) if self.options.press_hold_zones.contains(zone))
+                        && slot.press_hold_state == PressHoldState::Tracking
+                })
+                .filter_map(|slot| slot.started_at)
+                .map(|started_at| started_at.saturating_add(self.options.press_hold_duration))
+                .min()
         }
 
         pub fn advance_time(&mut self, timestamp: Duration) -> FrameOutput {
             let mut output = FrameOutput::empty();
-            self.expire_pending_tap(timestamp, &mut output);
+            self.check_press_hold_deadlines(timestamp, &mut output);
             output
         }
 
-        /// Whether tap arbitration is finished, not whether all fingers are up.
-        /// The proxy separately checks physical contacts before reload or shutdown.
+        /// Whether any slot is actively tracking a Press & Hold timer.
         pub fn is_recognition_idle(&self) -> bool {
-            self.pending_tap.is_none()
-        }
-
-        pub fn interrupt_tap_sequence(&mut self) -> Vec<Gesture> {
-            // A physical interaction can arrive after a matching second
-            // contact is already down. Keep separate-button edge ownership
-            // intact, but do not let that contact seed another temporal pair.
-            for slot in self.slots.iter_mut().filter(|slot| slot.active) {
-                slot.tap_sequence_eligible = false;
-                slot.tap_sequence_match = false;
-            }
-            let mut output = FrameOutput::empty();
-            self.flush_pending_tap(&mut output);
-            output.gestures
+            !self.slots.iter().any(|slot| {
+                slot.active && slot.press_hold_state == PressHoldState::Tracking
+            })
         }
 
         /// Restore a kernel snapshot after lost events. Existing contacts pass
@@ -667,7 +649,7 @@ pub mod core {
         ) -> Result<FrameOutput, SlotError> {
             let mut output = FrameOutput::empty();
             if let Some(timestamp) = timestamp {
-                self.expire_pending_tap(timestamp, &mut output);
+                self.check_press_hold_deadlines(timestamp, &mut output);
             }
 
             for event in frame.iter().copied() {
@@ -693,23 +675,14 @@ pub mod core {
                                 new_tracking_id: tracking_id,
                             });
                         }
-                        let another_contact_active = self.slots.iter().any(|slot| slot.active);
-                        if another_contact_active {
-                            for active_slot in self.slots.iter_mut().filter(|slot| slot.active) {
-                                active_slot.tap_sequence_eligible = false;
-                                active_slot.tap_sequence_match = false;
-                            }
-                            self.flush_pending_tap(&mut output);
-                        }
                         let slot_state = self.slot_mut(slot)?;
                         slot_state.active = true;
                         slot_state.tracking_id = Some(tracking_id);
                         slot_state.ownership = Ownership::Unknown;
-                        slot_state.contact_phase = ContactPhase::TapCandidate;
+                        slot_state.contact_phase = ContactPhase::Stationary;
+                        slot_state.press_hold_state = PressHoldState::Idle;
                         slot_state.began_in_frame = true;
                         slot_state.started_at = timestamp;
-                        slot_state.tap_sequence_eligible = !another_contact_active;
-                        slot_state.tap_sequence_match = false;
                         slot_state.held_events.push(event);
                         eprintln!(
                             "[EDGEPAD_EVENT] [1/7-EVENT_RECEIVED] Physical touch down on slot {} (tracking_id={})",
@@ -717,47 +690,33 @@ pub mod core {
                         );
                     }
                     Event::TrackingId(-1) => {
-                        self.release_current_slot(event, timestamp, &mut output)?;
+                        self.release_current_slot(event, &mut output)?;
                     }
                     Event::TrackingId(_) => {
-                        self.release_current_slot(event, timestamp, &mut output)?;
+                        self.release_current_slot(event, &mut output)?;
                     }
                     Event::X(x) => {
                         let capabilities = self.caps;
-                        let tap_max_movement = self.options.tap_max_movement;
-                        let sequence_invalidated = {
-                            let slot_state = self.slot_mut(self.current_slot)?;
-                            slot_state.retained_x = Some(x);
-                            slot_state.current_x = Some(x);
-                            if slot_state.active && slot_state.start_x.is_none() {
-                                slot_state.start_x = Some(x);
-                            }
-                            slot_state.observe_position(capabilities, tap_max_movement);
-                            slot_state.tap_sequence_match
-                                && slot_state.contact_phase != ContactPhase::TapCandidate
-                        };
-                        if sequence_invalidated {
-                            self.flush_pending_tap(&mut output);
+                        let press_hold_max_movement = self.options.press_hold_max_movement;
+                        let slot_state = self.slot_mut(self.current_slot)?;
+                        slot_state.retained_x = Some(x);
+                        slot_state.current_x = Some(x);
+                        if slot_state.active && slot_state.start_x.is_none() {
+                            slot_state.start_x = Some(x);
                         }
+                        slot_state.observe_position(capabilities, press_hold_max_movement);
                         self.route_event_for_current_slot(event, &mut output)?;
                     }
                     Event::Y(y) => {
                         let capabilities = self.caps;
-                        let tap_max_movement = self.options.tap_max_movement;
-                        let sequence_invalidated = {
-                            let slot_state = self.slot_mut(self.current_slot)?;
-                            slot_state.retained_y = Some(y);
-                            slot_state.current_y = Some(y);
-                            if slot_state.active && slot_state.start_y.is_none() {
-                                slot_state.start_y = Some(y);
-                            }
-                            slot_state.observe_position(capabilities, tap_max_movement);
-                            slot_state.tap_sequence_match
-                                && slot_state.contact_phase != ContactPhase::TapCandidate
-                        };
-                        if sequence_invalidated {
-                            self.flush_pending_tap(&mut output);
+                        let press_hold_max_movement = self.options.press_hold_max_movement;
+                        let slot_state = self.slot_mut(self.current_slot)?;
+                        slot_state.retained_y = Some(y);
+                        slot_state.current_y = Some(y);
+                        if slot_state.active && slot_state.start_y.is_none() {
+                            slot_state.start_y = Some(y);
                         }
+                        slot_state.observe_position(capabilities, press_hold_max_movement);
                         self.route_event_for_current_slot(event, &mut output)?;
                     }
                 }
@@ -811,7 +770,6 @@ pub mod core {
         fn release_current_slot(
             &mut self,
             event: Event,
-            timestamp: Option<Duration>,
             output: &mut FrameOutput,
         ) -> Result<(), SlotError> {
             let slot = self.current_slot;
@@ -823,34 +781,22 @@ pub mod core {
                             && matches!(zone, Zone::Left | Zone::Right | Zone::Top | Zone::Bottom));
                     let options = self.options;
                     let capabilities = self.caps;
-                    let classified = {
+                    let gesture = {
                         let slot_state = self.slot(slot)?;
-                        classify_gesture(capabilities, slot, zone, slot_state, options, timestamp)
-                            .map(|gesture| ClassifiedContact {
-                                gesture,
-                                sequence_match: slot_state.tap_sequence_match,
-                                sequence_eligible: slot_state.tap_sequence_eligible,
-                                x: slot_state.current_x.or(slot_state.start_x),
-                                y: slot_state.current_y.or(slot_state.start_y),
-                            })
+                        if slot_state.press_hold_state == PressHoldState::HoldConfirmed {
+                            None
+                        } else {
+                            classify_gesture(capabilities, slot, zone, slot_state, options)
+                        }
                     };
                     if self.slot(slot)?.active {
                         self.slot_mut(slot)?.finish_contact();
                     }
 
-                    if let Some(classified) = classified {
-                        let allowed_for_slider = !releases_slider_zone
-                            || matches!(
-                                classified.gesture.direction,
-                                GestureDirection::Tap | GestureDirection::DoubleTap
-                            );
-                        if allowed_for_slider {
-                            self.handle_classified_gesture(classified, timestamp, output);
-                        } else {
-                            self.flush_pending_tap(output);
+                    if let Some(gesture) = gesture {
+                        if !releases_slider_zone {
+                            output.gestures.push(gesture);
                         }
-                    } else if self.pending_tap.is_some() {
-                        self.flush_pending_tap(output);
                     }
                 }
                 Ownership::CancelledUntilLift => {
@@ -923,7 +869,7 @@ pub mod core {
                 self.zone_for_current_slot()?
             };
             let Some(zone) = zone else {
-                let (held_events, became_passthrough) = {
+                let held_events = {
                     let slot_state = self.slot_mut(slot)?;
                     if slot_state.active
                         && matches!(slot_state.ownership, Ownership::Unknown)
@@ -931,14 +877,11 @@ pub mod core {
                         && slot_state.start_y.is_some()
                     {
                         slot_state.ownership = Ownership::Passthrough;
-                        (std::mem::take(&mut slot_state.held_events), true)
+                        std::mem::take(&mut slot_state.held_events)
                     } else {
-                        (Vec::new(), false)
+                        Vec::new()
                     }
                 };
-                if became_passthrough {
-                    self.flush_pending_tap(output);
-                }
                 for event in held_events {
                     self.push_passthrough_event_for_slot(slot, event, output);
                 }
@@ -959,11 +902,8 @@ pub mod core {
                 }
             };
 
-            let sequence_match = self.current_contact_matches_pending_tap(slot, zone)?;
-            if self.pending_tap.is_some() && !sequence_match {
-                self.flush_pending_tap(output);
-            }
-
+            let track_press_hold =
+                self.options.press_hold_enabled && self.options.press_hold_zones.contains(zone);
             let slot_state = self.slot_mut(slot)?;
             if slot_state.active
                 && matches!(slot_state.ownership, Ownership::Unknown)
@@ -972,7 +912,12 @@ pub mod core {
             {
                 slot_state.ownership = Ownership::Claimed(zone);
                 slot_state.slider_anchor = slider_anchor;
-                slot_state.tap_sequence_match = sequence_match;
+                if track_press_hold
+                    && slot_state.started_at.is_some()
+                    && slot_state.contact_phase == ContactPhase::Stationary
+                {
+                    slot_state.press_hold_state = PressHoldState::Tracking;
+                }
                 slot_state.held_events.clear();
                 eprintln!(
                     "[EDGEPAD_EVENT] [2/7-ZONE_DETECTED] Edge zone {:?} claimed on slot {} (start_x={:?}, start_y={:?})",
@@ -995,6 +940,9 @@ pub mod core {
                             (Some(tracking_id), Some(x), Some(y)) => {
                                 slot.ownership = Ownership::Passthrough;
                                 slot.slider_anchor = None;
+                                if slot.press_hold_state == PressHoldState::Tracking {
+                                    slot.press_hold_state = PressHoldState::Cancelled;
+                                }
                                 Some((tracking_id, x, y))
                             }
                             _ => None,
@@ -1042,12 +990,6 @@ pub mod core {
                     slot_state.slider_anchor = Some(position);
                     return Ok(());
                 };
-
-                if (position - anchor).abs() >= spec.step {
-                    self.flush_pending_tap(output);
-                }
-
-                let slot_state = self.slot_mut(slot)?;
 
                 while position - anchor >= spec.step {
                     push_slider_step(
@@ -1121,10 +1063,6 @@ pub mod core {
                 } else {
                     Vec::new()
                 };
-
-                if !ticks.is_empty() {
-                    self.flush_pending_tap(output);
-                }
 
                 let slot_state = self.slot_mut(slot)?;
                 for tick in ticks {
@@ -1264,15 +1202,8 @@ pub mod core {
             slot_mut.ownership = Ownership::CancelledUntilLift;
             slot_mut.encoder = None;
             slot_mut.slider_anchor = None;
-            slot_mut.tap_sequence_eligible = false;
-            slot_mut.tap_sequence_match = false;
-
-            if let Some(pending) = self.pending_tap {
-                if pending.gesture.slot == slot && pending.gesture.zone == zone {
-                    self.pending_tap = None;
-                } else {
-                    self.flush_pending_tap(output);
-                }
+            if slot_mut.press_hold_state == PressHoldState::Tracking {
+                slot_mut.press_hold_state = PressHoldState::Cancelled;
             }
 
             output.cancellations.push(GestureCancellation {
@@ -1360,10 +1291,8 @@ pub mod core {
                         );
                         let slot_mut = self.slot_mut(slot)?;
                         slot_mut.ownership = Ownership::Claimed(target);
-                        slot_mut.tap_sequence_eligible = false;
-                        slot_mut.tap_sequence_match = false;
-                        if self.pending_tap.is_some() {
-                            self.flush_pending_tap(output);
+                        if slot_mut.press_hold_state == PressHoldState::Tracking {
+                            slot_mut.press_hold_state = PressHoldState::Cancelled;
                         }
                         return Ok(());
                     }
@@ -1425,10 +1354,8 @@ pub mod core {
                         );
                         let slot_mut = self.slot_mut(slot)?;
                         slot_mut.ownership = Ownership::Claimed(target);
-                        slot_mut.tap_sequence_eligible = false;
-                        slot_mut.tap_sequence_match = false;
-                        if self.pending_tap.is_some() {
-                            self.flush_pending_tap(output);
+                        if slot_mut.press_hold_state == PressHoldState::Tracking {
+                            slot_mut.press_hold_state = PressHoldState::Cancelled;
                         }
                         return Ok(());
                     }
@@ -1465,151 +1392,44 @@ pub mod core {
             }
             self.pressed_physical_buttons.clear();
             self.current_slot = self.caps.slot_min;
-            self.pending_tap = None;
         }
 
-        fn handle_classified_gesture(
-            &mut self,
-            classified: ClassifiedContact,
-            released_at: Option<Duration>,
-            output: &mut FrameOutput,
-        ) {
-            let ClassifiedContact {
-                gesture,
-                sequence_match,
-                sequence_eligible,
-                x,
-                y,
-            } = classified;
-            if gesture.direction != GestureDirection::Tap {
-                self.flush_pending_tap(output);
-                output.gestures.push(gesture);
+        fn check_press_hold_deadlines(&mut self, timestamp: Duration, output: &mut FrameOutput) {
+            if !self.options.press_hold_enabled {
                 return;
             }
-
-            if sequence_match && self.pending_tap.take().is_some() {
-                eprintln!(
-                    "[EDGEPAD_EVENT] [3/7-TAP_RECOGNIZED] Double-tap recognized on zone {:?} (slot={})",
-                    gesture.zone, gesture.slot
-                );
-                output.gestures.push(Gesture {
-                    direction: GestureDirection::DoubleTap,
-                    ..gesture
-                });
-                return;
-            }
-
-            if !sequence_eligible {
-                self.flush_pending_tap(output);
-                if self.options.single_tap_zones.contains(gesture.zone) {
-                    eprintln!(
-                        "[EDGEPAD_EVENT] [3/7-TAP_RECOGNIZED] Single tap recognized on zone {:?} (slot={})",
-                        gesture.zone, gesture.slot
-                    );
-                    output.gestures.push(gesture);
+            let hold_duration = self.options.press_hold_duration;
+            let press_hold_zones = self.options.press_hold_zones;
+            for index in 0..self.slots.len() {
+                let slot_number = self.caps.slot_min + index as i32;
+                let slot = &mut self.slots[index];
+                if !slot.active || slot.press_hold_state != PressHoldState::Tracking {
+                    continue;
                 }
-                return;
-            }
-
-            let can_start_sequence = self.options.double_tap_zones.contains(gesture.zone)
-                && released_at.is_some()
-                && x.is_some()
-                && y.is_some();
-            if !can_start_sequence {
-                eprintln!(
-                    "[EDGEPAD_EVENT] [3/7-TAP_RECOGNIZED] Single tap recognized on zone {:?} (slot={})",
-                    gesture.zone, gesture.slot
-                );
-                output.gestures.push(gesture);
-                return;
-            }
-
-            self.flush_pending_tap(output);
-            self.pending_tap = Some(PendingTap {
-                gesture,
-                released_at: released_at.unwrap(),
-                x: x.unwrap(),
-                y: y.unwrap(),
-                emit_single: self.options.single_tap_zones.contains(gesture.zone),
-            });
-        }
-
-        fn current_contact_matches_pending_tap(
-            &self,
-            slot: i32,
-            zone: Zone,
-        ) -> Result<bool, SlotError> {
-            let Some(pending) = self.pending_tap else {
-                return Ok(false);
-            };
-            let state = self.slot(slot)?;
-            if !state.tap_sequence_eligible || pending.gesture.zone != zone {
-                return Ok(false);
-            }
-            let (Some(started_at), Some(x), Some(y)) =
-                (state.started_at, state.start_x, state.start_y)
-            else {
-                return Ok(false);
-            };
-            if !self.is_within_zone(zone, x, y) {
-                return Ok(false);
-            }
-            if let (Some(cur_x), Some(cur_y)) = (state.current_x, state.current_y) {
-                if !self.is_within_zone(zone, cur_x, cur_y) {
-                    return Ok(false);
+                let Ownership::Claimed(zone) = slot.ownership else {
+                    continue;
+                };
+                if !press_hold_zones.contains(zone) {
+                    continue;
                 }
-            }
-            let Some(gap) = started_at.checked_sub(pending.released_at) else {
-                return Ok(false);
-            };
-            if gap >= self.options.double_tap_timeout {
-                return Ok(false);
-            }
-
-            let dx = self.caps.x.normalize_delta(pending.x, x);
-            let dy = self.caps.y.normalize_delta(pending.y, y);
-            let max_distance = self.options.double_tap_max_distance;
-            Ok(dx * dx + dy * dy <= max_distance * max_distance)
-        }
-
-        // The gap limit controls when the second tap starts. Once it is down,
-        // allow its own tap-duration window before releasing the first tap.
-        fn matching_contact_deadline(&self) -> Option<Duration> {
-            self.slots
-                .iter()
-                .find(|slot| slot.active && slot.tap_sequence_match)
-                .and_then(|slot| slot.started_at)
-                .map(|started_at| started_at.saturating_add(self.options.tap_max_duration))
-        }
-
-        fn expire_pending_tap(&mut self, timestamp: Duration, output: &mut FrameOutput) {
-            let Some(pending) = self.pending_tap else {
-                return;
-            };
-
-            let deadline = if let Some(second_tap_deadline) = self.matching_contact_deadline() {
-                second_tap_deadline
-            } else {
-                pending
-                    .released_at
-                    .saturating_add(self.options.double_tap_timeout)
-            };
-            if timestamp >= deadline {
-                self.flush_pending_tap(output);
-            }
-        }
-
-        fn flush_pending_tap(&mut self, output: &mut FrameOutput) {
-            for slot in &mut self.slots {
-                slot.tap_sequence_match = false;
-            }
-            if let Some(pending) = self.pending_tap.take() {
-                if pending.emit_single {
-                    eprintln!(
-                        "[EDGEPAD_EVENT] [3/7-TAP_RECOGNIZED] Single tap recognized on zone {:?} (slot={})",
-                        pending.gesture.zone, pending.gesture.slot
-                    );
-                    output.gestures.push(pending.gesture);
+                let Some(started_at) = slot.started_at else {
+                    continue;
+                };
+                let deadline = started_at.saturating_add(hold_duration);
+                if timestamp >= deadline {
+                    slot.press_hold_state = PressHoldState::HoldConfirmed;
+                    if let Some(tracking_id) = slot.tracking_id {
+                        eprintln!(
+                            "[EDGEPAD_EVENT] [3/7-PRESS_HOLD_RECOGNIZED] Press & Hold confirmed on zone {:?} (slot={}, tracking_id={})",
+                            zone, slot_number, tracking_id
+                        );
+                        output.gestures.push(Gesture {
+                            zone,
+                            direction: GestureDirection::PressHold,
+                            slot: slot_number,
+                            tracking_id,
+                        });
+                    }
                 }
             }
         }
@@ -1655,18 +1475,15 @@ pub mod core {
 
     fn validate_engine_options(options: EngineOptions) {
         assert!(
-            options.tap_min_duration < options.tap_max_duration,
-            "tap minimum duration must be below maximum duration"
+            options.press_hold_duration >= Duration::from_millis(MIN_PRESS_HOLD_DURATION_MS)
+                && options.press_hold_duration <= Duration::from_millis(MAX_PRESS_HOLD_DURATION_MS),
+            "press-hold duration must be between 300ms and 1500ms"
         );
         assert!(
-            !options.double_tap_timeout.is_zero(),
-            "double-tap timeout must be positive"
-        );
-        assert!(
-            options.double_tap_max_distance.is_finite()
-                && options.double_tap_max_distance > 0.0
-                && options.double_tap_max_distance <= 1.0,
-            "double-tap distance must be > 0 and <= 1"
+            options.press_hold_max_movement.is_finite()
+                && options.press_hold_max_movement > 0.0
+                && options.press_hold_max_movement <= 1.0,
+            "press-hold max movement must be > 0 and <= 1"
         );
         assert!(
             options.corner_hitbox.is_finite()
@@ -1685,12 +1502,6 @@ pub mod core {
                 && options.corner_height >= MIN_CORNER_DIMENSION
                 && options.corner_height <= MAX_CORNER_DIMENSION,
             "corner height must be between 0.05 and 0.35"
-        );
-        assert!(
-            options.tap_max_movement.is_finite()
-                && options.tap_max_movement > 0.0
-                && options.tap_max_movement <= 1.0,
-            "tap max movement must be > 0 and <= 1"
         );
         assert!(
             options.encoder.step_size.is_finite() && options.encoder.step_size > 0.0,
@@ -1724,7 +1535,6 @@ pub mod core {
         zone: Zone,
         state: &SlotState,
         options: EngineOptions,
-        released_at: Option<Duration>,
     ) -> Option<Gesture> {
         let start_x = state.start_x?;
         let start_y = state.start_y?;
@@ -1733,48 +1543,24 @@ pub mod core {
         let dx = capabilities.x.normalize_delta(start_x, current_x);
         let dy = capabilities.y.normalize_delta(start_y, current_y);
 
-        let final_direction = direction_for_displacement(dx, dy, options.swipe_min_distance);
+        let final_direction = direction_for_displacement(dx, dy, options.swipe_min_distance)?;
 
         // Check horizontal / perpendicular drift threshold
-        if let Some(swipe_dir) = final_direction {
-            let perpendicular_drift = match swipe_dir {
-                GestureDirection::Up | GestureDirection::Down => dx.abs(),
-                GestureDirection::Left | GestureDirection::Right => dy.abs(),
-                _ => 0.0,
-            };
-            if perpendicular_drift > options.swipe_max_drift {
-                eprintln!(
-                    "[EDGEPAD_EVENT] [7/7-FAILURE] Swipe rejected in zone {:?}: perpendicular drift {:.4} exceeded max drift {:.4}",
-                    zone, perpendicular_drift, options.swipe_max_drift
-                );
-                return None;
-            }
+        let perpendicular_drift = match final_direction {
+            GestureDirection::Up | GestureDirection::Down => dx.abs(),
+            GestureDirection::Left | GestureDirection::Right => dy.abs(),
+            GestureDirection::PressHold => 0.0,
+        };
+        if perpendicular_drift > options.swipe_max_drift {
+            eprintln!(
+                "[EDGEPAD_EVENT] [7/7-FAILURE] Swipe rejected in zone {:?}: perpendicular drift {:.4} exceeded max drift {:.4}",
+                zone, perpendicular_drift, options.swipe_max_drift
+            );
+            return None;
         }
 
         let direction = match state.contact_phase {
-            ContactPhase::TapCandidate => match final_direction {
-                Some(direction) => direction,
-                None => {
-                    if !tap_duration_is_valid(
-                        state.started_at,
-                        released_at,
-                        options.tap_min_duration,
-                        options.tap_max_duration,
-                    ) {
-                        let dur = match (state.started_at, released_at) {
-                            (Some(s), Some(r)) => r.checked_sub(s),
-                            _ => None,
-                        };
-                        eprintln!(
-                            "[EDGEPAD_EVENT] [7/7-FAILURE] Tap rejected in zone {:?} on slot {}: duration {:?} outside allowed range [{:?}, {:?}]",
-                            zone, slot, dur, options.tap_min_duration, options.tap_max_duration
-                        );
-                        return None;
-                    }
-                    GestureDirection::Tap
-                }
-            },
-            ContactPhase::Motion => final_direction?,
+            ContactPhase::Stationary | ContactPhase::Motion => final_direction,
             ContactPhase::ConsumedBySlider => return None,
         };
 
@@ -1808,19 +1594,6 @@ pub mod core {
         })
     }
 
-    fn tap_duration_is_valid(
-        started_at: Option<Duration>,
-        released_at: Option<Duration>,
-        min_duration: Duration,
-        max_duration: Duration,
-    ) -> bool {
-        match (started_at, released_at) {
-            (Some(started_at), Some(released_at)) => released_at
-                .checked_sub(started_at)
-                .is_some_and(|duration| duration >= min_duration && duration < max_duration),
-            _ => true,
-        }
-    }
 
     fn slider_position(caps: Capabilities, axis: SliderAxis, state: &SlotState) -> Option<f32> {
         match axis {

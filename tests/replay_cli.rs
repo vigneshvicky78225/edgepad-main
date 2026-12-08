@@ -104,7 +104,11 @@ EV_SYN SYN_REPORT 0 0
         stdout.contains("composed_events: 11"),
         "stdout was: {stdout}"
     );
-    assert!(stdout.contains("gestures: 0"), "stdout was: {stdout}");
+    assert!(stdout.contains("gestures: 1"), "stdout was: {stdout}");
+    assert!(
+        stdout.contains("zone=left direction=press-hold"),
+        "stdout was: {stdout}"
+    );
     assert!(
         stdout.contains("resync_required: false"),
         "stdout was: {stdout}"
@@ -360,7 +364,7 @@ swipe_min_distance = 0.30
 
 [[gestures]]
 zone = "left"
-direction = "tap"
+direction = "right"
 action = { log = true }
 "#,
     );
@@ -386,16 +390,16 @@ action = { log = true }
         "stdout was: {stdout}"
     );
     assert!(
-        stdout.contains("zone=left direction=tap"),
-        "configured threshold should classify the movement as a tap: {stdout}"
+        stdout.contains("gestures: 0"),
+        "movement below configured 0.30 swipe threshold must not trigger swipe: {stdout}"
     );
 }
 
 #[test]
-fn replay_cli_applies_tap_min_duration_from_frame_timestamps() {
-    let config_path = unique_temp_path("edgepad-replay-tap-duration-config.toml");
-    let short_path = unique_temp_path("edgepad-replay-short-tap.ev");
-    let accepted_path = unique_temp_path("edgepad-replay-accepted-tap.ev");
+fn replay_cli_applies_press_hold_duration_from_frame_timestamps() {
+    let config_path = unique_temp_path("edgepad-replay-press-hold-duration-config.toml");
+    let short_path = unique_temp_path("edgepad-replay-short-hold.ev");
+    let accepted_path = unique_temp_path("edgepad-replay-accepted-hold.ev");
     for path in [&config_path, &short_path, &accepted_path] {
         let _ = fs::remove_file(path);
     }
@@ -403,16 +407,16 @@ fn replay_cli_applies_tap_min_duration_from_frame_timestamps() {
         &config_path,
         r#"
 edge_width = 0.10
-tap_min_duration_ms = 80
+press_hold_duration_ms = 600
 
 [[gestures]]
 zone = "left"
-direction = "tap"
+direction = "press-hold"
 action = { log = true }
 "#,
     );
-    fs::write(&short_path, tap_fixture(79_999)).expect("short tap fixture should be written");
-    fs::write(&accepted_path, tap_fixture(80_000)).expect("accepted tap fixture should be written");
+    fs::write(&short_path, tap_fixture(599_999)).expect("short hold fixture should be written");
+    fs::write(&accepted_path, tap_fixture(600_000)).expect("accepted hold fixture should be written");
 
     let short = edgepad()
         .arg("replay")
@@ -435,30 +439,30 @@ action = { log = true }
 
     assert!(
         short.status.success(),
-        "short tap replay should succeed, stderr: {}",
+        "short hold replay should succeed, stderr: {}",
         String::from_utf8_lossy(&short.stderr)
     );
     let short_stdout = String::from_utf8_lossy(&short.stdout);
     assert!(
         short_stdout.contains("gestures: 0"),
-        "tap shorter than the configured duration must be rejected: {short_stdout}"
+        "hold shorter than the configured duration must be rejected: {short_stdout}"
     );
 
     assert!(
         accepted.status.success(),
-        "accepted tap replay should succeed, stderr: {}",
+        "accepted hold replay should succeed, stderr: {}",
         String::from_utf8_lossy(&accepted.stderr)
     );
     let accepted_stdout = String::from_utf8_lossy(&accepted.stdout);
     assert!(
-        accepted_stdout.contains("gesture slot=0 tracking_id=123 zone=left direction=tap"),
-        "tap at the configured duration must be recognized: {accepted_stdout}"
+        accepted_stdout.contains("gesture slot=0 tracking_id=123 zone=left direction=press-hold"),
+        "hold at the configured duration must be recognized: {accepted_stdout}"
     );
 }
 
 #[test]
-fn replay_cli_recognizes_configured_double_tap_as_one_gesture() {
-    let config_path = unique_temp_path("edgepad-replay-double-tap-config");
+fn replay_cli_migrates_legacy_tap_config_and_rejects_short_taps() {
+    let config_path = unique_temp_path("edgepad-replay-legacy-tap-config");
     write_config(
         &config_path,
         r#"
@@ -491,15 +495,7 @@ action = { log = true }
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("gestures: 1"), "stdout was: {stdout}");
-    assert!(
-        stdout.contains("gesture slot=0 tracking_id=301 zone=left direction=double-tap"),
-        "stdout was: {stdout}"
-    );
-    assert!(
-        !stdout.lines().any(|line| line.ends_with("direction=tap")),
-        "single tap leaked from double-tap sequence: {stdout}"
-    );
+    assert!(stdout.contains("gestures: 0"), "stdout was: {stdout}");
 }
 
 #[test]

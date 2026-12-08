@@ -551,8 +551,8 @@ fn property_value<'a>(output: &'a str, key: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use crate::config::{
-        EdgeWidthOverrides, GestureActionConfig, GestureBindingConfig, DEFAULT_SWIPE_MIN_DISTANCE,
-        DEFAULT_TAP_MIN_DURATION_MS,
+        EdgeWidthOverrides, GestureActionConfig, GestureBindingConfig,
+        DEFAULT_PRESS_HOLD_DURATION_MS, DEFAULT_SWIPE_MIN_DISTANCE,
     };
     use crate::core::GestureDirection;
 
@@ -562,7 +562,7 @@ mod tests {
             device: DeviceConfig::Auto,
             edge_width: 0.20,
             edge_width_overrides: EdgeWidthOverrides::default(),
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             gestures: vec![
                 GestureBindingConfig {
@@ -600,7 +600,7 @@ mod tests {
             device: DeviceConfig::Auto,
             edge_width: 0.10,
             edge_width_overrides: EdgeWidthOverrides::default(),
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             gestures: vec![
                 GestureBindingConfig {
@@ -623,7 +623,7 @@ mod tests {
                 },
                 GestureBindingConfig {
                     zone: Zone::Right,
-                    direction: GestureDirection::Tap,
+                    direction: GestureDirection::PressHold,
                     action: GestureActionConfig::Log,
                     name: None,
                     enabled: true,

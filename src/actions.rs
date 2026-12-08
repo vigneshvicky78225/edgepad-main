@@ -1162,8 +1162,7 @@ fn direction_name(direction: GestureDirection) -> &'static str {
         GestureDirection::Down => "down",
         GestureDirection::Left => "left",
         GestureDirection::Right => "right",
-        GestureDirection::Tap => "tap",
-        GestureDirection::DoubleTap => "double-tap",
+        GestureDirection::PressHold => "press-hold",
     }
 }
 
@@ -1312,12 +1311,12 @@ mod tests {
     }
 
     #[test]
-    fn double_tap_binding_dispatches_only_the_sequence_gesture() {
+    fn press_hold_binding_dispatches_only_the_matching_gesture() {
         let (sender, receiver) = mpsc::channel();
         let mut dispatcher = ActionDispatcher::with_runner(
             vec![binding(
                 Zone::Top,
-                GestureDirection::DoubleTap,
+                GestureDirection::PressHold,
                 GestureActionConfig::Command {
                     argv: vec!["playerctl".to_string(), "stop".to_string()],
                 },
@@ -1330,10 +1329,10 @@ mod tests {
         )
         .expect("dispatcher should start");
 
-        dispatcher.dispatch_gesture(gesture(Zone::Top, GestureDirection::DoubleTap));
+        dispatcher.dispatch_gesture(gesture(Zone::Top, GestureDirection::PressHold));
         let argv = receiver
             .recv_timeout(Duration::from_secs(1))
-            .expect("double-tap action should run");
+            .expect("press-hold action should run");
         let stats = dispatcher.shutdown();
 
         assert_eq!(stats.matched_gestures, 1);

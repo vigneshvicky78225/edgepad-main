@@ -8,10 +8,9 @@ edge_width = 0.10
 # right_edge_width = 0.12
 # top_edge_width = 0.10
 # bottom_edge_width = 0.10
-tap_min_duration_ms = 40
-tap_max_duration_ms = 180
-double_tap_timeout_ms = 300
-double_tap_max_distance = 0.04
+press_hold_enabled = true
+press_hold_duration_ms = 600
+press_hold_max_movement = 0.04
 swipe_min_distance = 0.02
 
 # Rotary encoder behavior for vertical edge swipes:
@@ -30,7 +29,7 @@ down = ["notify-send", "edgepad", "volume-down"]
 
 [[gestures]]
 zone = "left"
-direction = "tap"
+direction = "press-hold"
 action = ["notify-send", "edgepad", "volume-mute"]
 
 [[sliders]]
@@ -41,7 +40,7 @@ down = ["notify-send", "edgepad", "brightness-down"]
 
 [[gestures]]
 zone = "right"
-direction = "tap"
+direction = "press-hold"
 action = ["notify-send", "edgepad", "brightness-toggle"]
 
 [[gestures]]
@@ -56,13 +55,8 @@ action = ["notify-send", "edgepad", "media-next"]
 
 [[gestures]]
 zone = "top"
-direction = "tap"
+direction = "press-hold"
 action = ["notify-send", "edgepad", "media-play-pause"]
-
-[[gestures]]
-zone = "top"
-direction = "double-tap"
-action = ["notify-send", "edgepad", "media-stop"]
 
 [[gestures]]
 zone = "bottom"

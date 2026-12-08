@@ -19,15 +19,15 @@ Edgepad includes a **high-performance Rust core daemon** and a **native Qt 6 / Q
 - 🖥️ **Native Qt 6 / QML Graphical Interface (`edgepad gui`)**
   - Modern dark-themed interface integrated with KDE Plasma and Wayland.
   - System tray icon with quick controls (toggle gestures, reload config, restart service, test mode).
-  - 9 genuinely separated views: **Dashboard**, **Tap Actions**, **Edge Gestures**, **Hitbox Calibration**, **Gesture Calibration**, **Live Tester**, **Touchpad Selection**, **Diagnostics**, and **About**.
+  - 9 genuinely separated views: **Dashboard**, **Press & Hold**, **Edge Gestures**, **Hitbox Calibration**, **Gesture Calibration**, **Live Tester**, **Touchpad Selection**, **Diagnostics**, and **About**.
 - 📐 **Decoupled Hitbox & Gesture Calibration Architecture**
-  - **Hitbox Calibration (Physical Detection Geometry):** Independently calibrates 4 edge hitbox widths (`left`, `right`, `top`, `bottom`) and 4 corner double-tap dimensions (`corner_width`, `corner_height`).
-  - **Gesture Calibration (Recognition & Movement Behavior):** Independently calibrates swipe travel threshold (`swipe_min_distance`), drift tolerance (`swipe_max_drift`), stationary tap motion (`tap_max_movement`), double-tap timeout (`double_tap_timeout_ms`), and discrete encoder step sizes.
+  - **Hitbox Calibration (Physical Detection Geometry):** Independently calibrates 4 edge hitbox widths (`left`, `right`, `top`, `bottom`) and 4 corner dimensions (`corner_width`, `corner_height`).
+  - **Gesture Calibration (Recognition & Movement Behavior):** Independently calibrates swipe travel threshold (`swipe_min_distance`), drift tolerance (`swipe_max_drift`), Press & Hold duration (`press_hold_duration_ms`, 300–1500 ms), Press & Hold movement threshold (`press_hold_max_movement`, default 4%), and discrete encoder step sizes.
   - **Strict Architectural Isolation:** Changes to physical hitboxes never alter gesture sensitivity; changes to gesture thresholds never resize physical hitboxes.
-- 🎯 **Dedicated Corner Double-Tap Actions & Shortcut Recorder**
-  - Exactly 4 selectable corner zones: `Top-Left`, `Top-Right`, `Bottom-Left`, and `Bottom-Right`.
-  - **Double-Tap Exclusivity:** Single taps in corners never trigger actions, preventing accidental activation during normal pointer movement.
-  - Interactive **Record Shortcut** modal capturing full modifier combinations (`Ctrl`, `Alt`, `Shift`, `Super` + Key) with normalized modifier ordering.
+- ✋ **Unified Press & Hold Actions & Live Keyboard Shortcut Recorder**
+  - Supports all 8 touchpad zones: `Left`, `Right`, `Top`, `Bottom` edges and `Top-Left`, `Top-Right`, `Bottom-Left`, `Bottom-Right` corners.
+  - Triggers once per continuous stationary hold (default 600 ms, configurable 300–1500 ms) with automatic cancellation on finger lift or movement beyond threshold (default 4%).
+  - **Native Live Shortcut Recorder (`evdev` + `EVIOCGRAB`):** Click **Record**, press any key combination (`Super + E`, `Alt + F4`, `Ctrl + Alt + T`, `Ctrl + Shift + Esc`, function keys, etc.) while suppressing desktop/compositor execution during capture, and confirm with **Enter** or **Stop Recording**.
   - Structured Linux evdev key identifiers stored directly in configuration (e.g., `["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"]`), executed via `/dev/uinput` with forward press and reverse release event ordering.
 - 🎛️ **Distance-Based Rotary Encoder Emulation**
   - Continuous vertical edge swipes act like a hardware rotary knob or dial.
@@ -94,7 +94,7 @@ Edgepad comes ready out-of-the-box with standard hardware control mappings:
 | **Left Edge — Swipe Down** | `224` | `KEY_BRIGHTNESSDOWN` | Decrease screen brightness |
 | **Right Edge — Swipe Up** | `115` | `KEY_VOLUMEUP` | Increase audio volume |
 | **Right Edge — Swipe Down** | `114` | `KEY_VOLUMEDOWN` | Decrease audio volume |
-| **Top Edge — Tap** | Custom / Command | `KEY_PLAYPAUSE` or custom | Play / Pause media |
+| **Top Edge — Press & Hold** | Custom / Command | `KEY_PLAYPAUSE` or custom | Play / Pause media |
 | **Bottom Edge — Swipe Left / Right** | Custom / Command | Workspace switch or custom | Switch virtual workspaces |
 
 ---
@@ -181,8 +181,12 @@ edgepad gui
    - Check real-time service status (Active, Stopped, Error).
    - Master gesture toggle switch to enable/disable gesture interception instantly.
    - Quick overview of active touchpad device, edge margins, and hardware bindings.
-2. **Gestures & Rotary Encoder**
-   - Configure edge gesture bindings (swipes, sliders, taps, double-taps).
+2. **Press & Hold & Live Shortcut Recorder**
+   - Enable/disable Press & Hold, adjust hold duration (300–1500 ms) and movement threshold.
+   - Assign actions (keyboard shortcuts, single keys, media controls, workspace navigation, system commands) to any of the 8 edge and corner zones.
+   - Record keyboard shortcuts directly from hardware with native `evdev` system-shortcut suppression.
+3. **Edge Gestures & Rotary Encoder**
+   - Configure directional edge gesture bindings (swipes and sliders).
    - Distance-Based Rotary Encoder Card: toggle discrete continuous ticks, set step size, dead zone, and repeat intervals.
    - Built-in Key Selector Dialog with instant search over standard Linux input keys.
 3. **Edge Zones**
@@ -262,6 +266,11 @@ edge_width = 0.12
 # top_edge_width = 0.08
 # bottom_edge_width = 0.08
 
+# Press & Hold recognition settings
+press_hold_enabled = true
+press_hold_duration_ms = 600
+press_hold_max_movement = 0.04
+
 # Rotary encoder behavior for vertical edge swipes:
 # Finger movement produces discrete key events proportional to travel distance
 [encoder]
@@ -277,10 +286,10 @@ step = 0.04
 up = ["notify-send", "edgepad", "volume-up"]
 down = ["notify-send", "edgepad", "volume-down"]
 
-# Left edge: Tap to toggle mute
+# Left edge: Press & Hold to toggle mute
 [[gestures]]
 zone = "left"
-direction = "tap"
+direction = "press-hold"
 action = ["notify-send", "edgepad", "volume-mute"]
 
 # Right edge: Brightness slider
@@ -293,7 +302,7 @@ down = ["notify-send", "edgepad", "brightness-down"]
 # Top edge: Media controls
 [[gestures]]
 zone = "top"
-direction = "tap"
+direction = "press-hold"
 action = ["playerctl", "play-pause"]
 
 [[gestures]]
@@ -324,8 +333,9 @@ If edgepad does not respond or gestures behave unexpectedly:
 2. **Check Device Permissions & Udev:**
    Ensure your user is authorized to read touchpad events and write to `/dev/uinput`. The udev rule `/etc/udev/rules.d/70-edgepad.rules` should contain:
    ```udev
-   KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
-   SUBSYSTEM=="input", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
+   SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
+   SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
+   SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
    ```
    After modifying, reload udev:
    ```bash
@@ -361,7 +371,6 @@ For advanced gesture capture and replay diagnostics, see:
 - [Event Capture Guide](docs/dump-capture.md) — record raw evdev events for regression testing.
 - [GUI Architecture Guide](docs/gui.md) — in-depth details on Qt / QML structure and IPC design.
 - [Input Forwarding & Uinput](docs/passthrough-uinput.md) — low-level input proxy implementation.
-- [Double-Tap Recognition](docs/double-tap.md) — multi-tap state machine specifications.
 
 ---
 

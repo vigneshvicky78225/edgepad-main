@@ -27,9 +27,9 @@ pub const DEFAULT_SLIDER_STEP: f32 = 0.04;
 pub const DEFAULT_CONFIG_SWIPE_MAX_DRIFT: f32 = 0.0413;
 pub use crate::core::{
     DEFAULT_CORNER_HEIGHT, DEFAULT_CORNER_HITBOX, DEFAULT_CORNER_WIDTH,
-    DEFAULT_DOUBLE_TAP_MAX_DISTANCE, DEFAULT_DOUBLE_TAP_TIMEOUT_MS, DEFAULT_SWIPE_MAX_DRIFT,
-    DEFAULT_SWIPE_MIN_DISTANCE, DEFAULT_TAP_MAX_DURATION_MS, DEFAULT_TAP_MAX_MOVEMENT,
-    DEFAULT_TAP_MIN_DURATION_MS, MAX_CORNER_DIMENSION, MIN_CORNER_DIMENSION,
+    DEFAULT_PRESS_HOLD_DURATION_MS, DEFAULT_PRESS_HOLD_ENABLED, DEFAULT_PRESS_HOLD_MAX_MOVEMENT,
+    DEFAULT_SWIPE_MAX_DRIFT, DEFAULT_SWIPE_MIN_DISTANCE, MAX_CORNER_DIMENSION,
+    MAX_PRESS_HOLD_DURATION_MS, MIN_CORNER_DIMENSION, MIN_PRESS_HOLD_DURATION_MS,
 };
 pub const MIN_CORNER_HITBOX: f32 = MIN_CORNER_DIMENSION;
 pub const MAX_CORNER_HITBOX: f32 = MAX_CORNER_DIMENSION;
@@ -78,11 +78,9 @@ impl HitboxConfig {
 /// Gesture recognition and movement behavior calibration: controls HOW touch input is interpreted.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GestureConfig {
-    pub tap_min_duration_ms: u64,
-    pub tap_max_duration_ms: u64,
-    pub tap_max_movement: f32,
-    pub double_tap_timeout_ms: u64,
-    pub double_tap_max_distance: f32,
+    pub press_hold_enabled: bool,
+    pub press_hold_duration_ms: u64,
+    pub press_hold_max_movement: f32,
     pub swipe_min_distance: f32,
     pub swipe_max_drift: f32,
     pub cooldown_ms: u64,
@@ -91,11 +89,9 @@ pub struct GestureConfig {
 impl Default for GestureConfig {
     fn default() -> Self {
         Self {
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
-            tap_max_duration_ms: DEFAULT_TAP_MAX_DURATION_MS,
-            tap_max_movement: DEFAULT_TAP_MAX_MOVEMENT,
-            double_tap_timeout_ms: DEFAULT_DOUBLE_TAP_TIMEOUT_MS,
-            double_tap_max_distance: DEFAULT_DOUBLE_TAP_MAX_DISTANCE,
+            press_hold_enabled: DEFAULT_PRESS_HOLD_ENABLED,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
+            press_hold_max_movement: DEFAULT_PRESS_HOLD_MAX_MOVEMENT,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             swipe_max_drift: DEFAULT_CONFIG_SWIPE_MAX_DRIFT,
             cooldown_ms: 250,
@@ -111,11 +107,9 @@ pub struct EdgepadConfig {
     // Mirrored fields for direct field access and backward compatibility:
     pub edge_width: f32,
     pub edge_width_overrides: EdgeWidthOverrides,
-    pub tap_min_duration_ms: u64,
-    pub tap_max_duration_ms: u64,
-    pub tap_max_movement: f32,
-    pub double_tap_timeout_ms: u64,
-    pub double_tap_max_distance: f32,
+    pub press_hold_enabled: bool,
+    pub press_hold_duration_ms: u64,
+    pub press_hold_max_movement: f32,
     pub swipe_min_distance: f32,
     pub swipe_max_drift: f32,
     pub corner_hitbox: f32,
@@ -142,11 +136,9 @@ impl Default for EdgepadConfig {
             device: DeviceConfig::Auto,
             edge_width: hitbox.edge_width,
             edge_width_overrides: EdgeWidthOverrides::default(),
-            tap_min_duration_ms: gesture.tap_min_duration_ms,
-            tap_max_duration_ms: gesture.tap_max_duration_ms,
-            tap_max_movement: gesture.tap_max_movement,
-            double_tap_timeout_ms: gesture.double_tap_timeout_ms,
-            double_tap_max_distance: gesture.double_tap_max_distance,
+            press_hold_enabled: gesture.press_hold_enabled,
+            press_hold_duration_ms: gesture.press_hold_duration_ms,
+            press_hold_max_movement: gesture.press_hold_max_movement,
             swipe_min_distance: gesture.swipe_min_distance,
             swipe_max_drift: gesture.swipe_max_drift,
             corner_hitbox: hitbox.corner_width,
@@ -178,11 +170,9 @@ impl EdgepadConfig {
 
     pub fn update_gesture(&mut self, gesture: GestureConfig) {
         self.gesture = gesture;
-        self.tap_min_duration_ms = gesture.tap_min_duration_ms;
-        self.tap_max_duration_ms = gesture.tap_max_duration_ms;
-        self.tap_max_movement = gesture.tap_max_movement;
-        self.double_tap_timeout_ms = gesture.double_tap_timeout_ms;
-        self.double_tap_max_distance = gesture.double_tap_max_distance;
+        self.press_hold_enabled = gesture.press_hold_enabled;
+        self.press_hold_duration_ms = gesture.press_hold_duration_ms;
+        self.press_hold_max_movement = gesture.press_hold_max_movement;
         self.swipe_min_distance = gesture.swipe_min_distance;
         self.swipe_max_drift = gesture.swipe_max_drift;
     }
@@ -248,25 +238,16 @@ impl EdgepadConfig {
         // 2. Independent Gesture Calibration Deserialization
         let mut gesture = GestureConfig::default();
         if let Some(ref g) = raw.gesture {
-            if let Some(tap_min) = g.tap_min_duration_ms {
-                gesture.tap_min_duration_ms =
-                    validate_tap_min_duration_ms(tap_min, "gesture.tap_min_duration_ms")?;
+            if let Some(enabled) = g.press_hold_enabled {
+                gesture.press_hold_enabled = enabled;
             }
-            if let Some(tap_max) = g.tap_max_duration_ms {
-                gesture.tap_max_duration_ms =
-                    validate_tap_max_duration_ms(tap_max, "gesture.tap_max_duration_ms")?;
+            if let Some(hold_dur) = g.press_hold_duration_ms {
+                gesture.press_hold_duration_ms =
+                    validate_press_hold_duration_ms(hold_dur, "gesture.press_hold_duration_ms")?;
             }
-            if let Some(tap_mov) = g.tap_max_movement {
-                gesture.tap_max_movement =
-                    validate_tap_max_movement(tap_mov, "gesture.tap_max_movement")?;
-            }
-            if let Some(dt_timeout) = g.double_tap_timeout_ms {
-                gesture.double_tap_timeout_ms =
-                    validate_double_tap_timeout_ms(dt_timeout, "gesture.double_tap_timeout_ms")?;
-            }
-            if let Some(dt_dist) = g.double_tap_max_distance {
-                gesture.double_tap_max_distance =
-                    validate_double_tap_max_distance(dt_dist, "gesture.double_tap_max_distance")?;
+            if let Some(hold_mov) = g.press_hold_max_movement {
+                gesture.press_hold_max_movement =
+                    validate_press_hold_max_movement(hold_mov, "gesture.press_hold_max_movement")?;
             }
             if let Some(swipe_dist) = g.swipe_min_distance {
                 gesture.swipe_min_distance =
@@ -280,29 +261,17 @@ impl EdgepadConfig {
                 gesture.cooldown_ms = cooldown;
             }
         } else {
-            // Backward-compatible legacy gesture fields
-            if let Some(tap_min_duration_ms) = raw.tap_min_duration_ms {
-                gesture.tap_min_duration_ms =
-                    validate_tap_min_duration_ms(tap_min_duration_ms, "tap_min_duration_ms")?;
+            // Backward-compatible root or [engine] fields
+            if let Some(enabled) = raw.press_hold_enabled {
+                gesture.press_hold_enabled = enabled;
             }
-            if let Some(tap_max_duration_ms) = raw.tap_max_duration_ms {
-                gesture.tap_max_duration_ms =
-                    validate_tap_max_duration_ms(tap_max_duration_ms, "tap_max_duration_ms")?;
-            } else if let Some(ref engine) = raw.engine {
-                if let Some(tap_max_dur) = engine.tap_max_duration_ms {
-                    gesture.tap_max_duration_ms =
-                        validate_tap_max_duration_ms(tap_max_dur, "engine.tap_max_duration_ms")?;
-                }
+            if let Some(hold_dur) = raw.press_hold_duration_ms {
+                gesture.press_hold_duration_ms =
+                    validate_press_hold_duration_ms(hold_dur, "press_hold_duration_ms")?;
             }
-            if let Some(double_tap_timeout_ms) = raw.double_tap_timeout_ms {
-                gesture.double_tap_timeout_ms =
-                    validate_double_tap_timeout_ms(double_tap_timeout_ms, "double_tap_timeout_ms")?;
-            }
-            if let Some(double_tap_max_distance) = raw.double_tap_max_distance {
-                gesture.double_tap_max_distance = validate_double_tap_max_distance(
-                    double_tap_max_distance,
-                    "double_tap_max_distance",
-                )?;
+            if let Some(hold_mov) = raw.press_hold_max_movement {
+                gesture.press_hold_max_movement =
+                    validate_press_hold_max_movement(hold_mov, "press_hold_max_movement")?;
             }
             if let Some(swipe_min_distance) = raw.swipe_min_distance {
                 gesture.swipe_min_distance =
@@ -336,33 +305,9 @@ impl EdgepadConfig {
                 if let Some(cooldown) = engine.cooldown_ms {
                     gesture.cooldown_ms = cooldown;
                 }
-                if let Some(tap_mov) = engine.tap_max_movement {
-                    let mov_frac = if tap_mov > 1.0 {
-                        tap_mov / 2905.0
-                    } else {
-                        tap_mov
-                    };
-                    gesture.tap_max_movement =
-                        validate_tap_max_movement(mov_frac, "engine.tap_max_movement")?;
-                }
-            }
-            if let Some(tap_mov) = raw.tap_max_movement {
-                gesture.tap_max_movement = validate_tap_max_movement(tap_mov, "tap_max_movement")?;
-            } else if raw.gesture.is_none()
-                && raw
-                    .engine
-                    .as_ref()
-                    .and_then(|e| e.tap_max_movement)
-                    .is_none()
-                && raw.swipe_min_distance.is_some()
-            {
-                gesture.tap_max_movement = gesture.swipe_min_distance;
             }
         }
 
-        if gesture.tap_min_duration_ms >= gesture.tap_max_duration_ms {
-            return Err("tap_min_duration_ms must be < tap_max_duration_ms".to_string());
-        }
         config.update_gesture(gesture);
 
         if let Some(raw_encoder) = raw.encoder {
@@ -380,9 +325,13 @@ impl EdgepadConfig {
         }
 
         for (index, raw_binding) in raw.gestures.into_iter().enumerate() {
+            let is_legacy_tap = matches!(raw_binding.direction.as_str(), "tap" | "double-tap");
             let binding = GestureBindingConfig::from_raw(index, raw_binding)?;
             let gesture_key = (binding.zone, binding.direction);
             if !gesture_keys.insert(gesture_key) {
+                if is_legacy_tap {
+                    continue;
+                }
                 return Err(format!(
                     "duplicate gesture binding {}.{}",
                     zone_name(binding.zone),
@@ -485,13 +434,11 @@ impl EdgepadConfig {
                 corner_hitbox: None,
             }),
             gesture: Some(RawGestureConfig {
+                press_hold_enabled: Some(self.gesture.press_hold_enabled),
+                press_hold_duration_ms: Some(self.gesture.press_hold_duration_ms),
+                press_hold_max_movement: Some(self.gesture.press_hold_max_movement),
                 swipe_min_distance: Some(self.gesture.swipe_min_distance),
                 swipe_max_drift: Some(self.gesture.swipe_max_drift),
-                tap_max_movement: Some(self.gesture.tap_max_movement),
-                tap_min_duration_ms: Some(self.gesture.tap_min_duration_ms),
-                tap_max_duration_ms: Some(self.gesture.tap_max_duration_ms),
-                double_tap_timeout_ms: Some(self.gesture.double_tap_timeout_ms),
-                double_tap_max_distance: Some(self.gesture.double_tap_max_distance),
                 cooldown_ms: Some(self.gesture.cooldown_ms),
             }),
             edge_width: Some(self.hitbox.edge_width),
@@ -499,14 +446,12 @@ impl EdgepadConfig {
             right_edge_width: self.hitbox.right_edge_width,
             top_edge_width: self.hitbox.top_edge_height,
             bottom_edge_width: self.hitbox.bottom_edge_height,
-            tap_min_duration_ms: Some(self.gesture.tap_min_duration_ms),
-            tap_max_duration_ms: Some(self.gesture.tap_max_duration_ms),
-            double_tap_timeout_ms: Some(self.gesture.double_tap_timeout_ms),
-            double_tap_max_distance: Some(self.gesture.double_tap_max_distance),
+            press_hold_enabled: Some(self.gesture.press_hold_enabled),
+            press_hold_duration_ms: Some(self.gesture.press_hold_duration_ms),
+            press_hold_max_movement: Some(self.gesture.press_hold_max_movement),
             swipe_min_distance: Some(self.gesture.swipe_min_distance),
             swipe_max_drift: Some(self.gesture.swipe_max_drift),
             corner_hitbox: Some(self.hitbox.corner_width),
-            tap_max_movement: Some(self.gesture.tap_max_movement),
             encoder: Some(RawEncoderConfig {
                 enabled: Some(self.encoder.enabled),
                 step_size: Some(self.encoder.step_size),
@@ -648,28 +593,17 @@ impl EdgepadConfig {
         let active_zones = ZoneSet::from_zones(active);
 
         EngineOptions {
-            tap_min_duration: Duration::from_millis(self.tap_min_duration_ms),
-            tap_max_duration: Duration::from_millis(self.tap_max_duration_ms),
-            tap_max_movement: self.tap_max_movement,
+            press_hold_enabled: self.press_hold_enabled,
+            press_hold_duration: Duration::from_millis(self.press_hold_duration_ms),
+            press_hold_max_movement: self.press_hold_max_movement,
             swipe_min_distance: self.swipe_min_distance,
             swipe_max_drift: self.swipe_max_drift,
-            double_tap_timeout: Duration::from_millis(self.double_tap_timeout_ms),
-            double_tap_max_distance: self.double_tap_max_distance,
             corner_hitbox: self.corner_hitbox,
             corner_width: self.corner_width,
             corner_height: self.corner_height,
-            double_tap_zones: ZoneSet::from_zones(self.gestures.iter().filter_map(|binding| {
-                (binding.enabled && binding.direction == GestureDirection::DoubleTap)
+            press_hold_zones: ZoneSet::from_zones(self.gestures.iter().filter_map(|binding| {
+                (binding.enabled && binding.direction == GestureDirection::PressHold)
                     .then_some(binding.zone)
-            })),
-            single_tap_zones: ZoneSet::from_zones(self.gestures.iter().filter_map(|binding| {
-                (binding.enabled
-                    && binding.direction == GestureDirection::Tap
-                    && !matches!(
-                        binding.zone,
-                        Zone::TopLeft | Zone::TopRight | Zone::BottomLeft | Zone::BottomRight
-                    ))
-                .then_some(binding.zone)
             })),
             active_zones,
             encoder: self.encoder,
@@ -678,12 +612,7 @@ impl EdgepadConfig {
 
     fn validate_slider_gesture_conflicts(&self) -> Result<(), String> {
         for (index, gesture) in self.gestures.iter().enumerate() {
-            if !gesture.enabled
-                || matches!(
-                    gesture.direction,
-                    GestureDirection::Tap | GestureDirection::DoubleTap
-                )
-            {
+            if !gesture.enabled || gesture.direction == GestureDirection::PressHold {
                 continue;
             }
             if self
@@ -692,7 +621,7 @@ impl EdgepadConfig {
                 .any(|slider| slider.enabled && slider.zone == gesture.zone)
             {
                 return Err(format!(
-                    "{}.direction={} conflicts with slider {}; slider zones only allow tap or double-tap gestures",
+                    "{}.direction={} conflicts with slider {}; slider zones only allow press-hold gestures",
                     gesture_label(index),
                     direction_name(gesture.direction),
                     zone_name(gesture.zone)
@@ -999,16 +928,16 @@ impl GestureBindingConfig {
         })?;
         let direction = parse_direction(&raw.direction).ok_or_else(|| {
             format!(
-                "{}.direction must be one of: up, down, left, right, tap, double-tap",
+                "{}.direction must be one of: up, down, left, right, press-hold",
                 label
             )
         })?;
         if matches!(
             zone,
             Zone::TopLeft | Zone::TopRight | Zone::BottomLeft | Zone::BottomRight
-        ) && direction != GestureDirection::DoubleTap
+        ) && direction != GestureDirection::PressHold
         {
-            return Err(format!("{label}: corner zones support double-tap only"));
+            return Err(format!("{label}: corner zones support press-hold only"));
         }
         let action =
             GestureActionConfig::from_raw(index, raw.action, raw.key, raw.keys, raw.command)?;
@@ -1352,28 +1281,16 @@ fn validate_slider_step(parsed: f32, name: &str) -> Result<f32, String> {
     Ok(parsed)
 }
 
-fn validate_tap_min_duration_ms(parsed: u64, name: &str) -> Result<u64, String> {
-    if parsed > 10_000 {
-        return Err(format!("{name} must be <= 10000"));
+fn validate_press_hold_duration_ms(parsed: u64, name: &str) -> Result<u64, String> {
+    if parsed < MIN_PRESS_HOLD_DURATION_MS || parsed > MAX_PRESS_HOLD_DURATION_MS {
+        return Err(format!(
+            "{name} must be between {MIN_PRESS_HOLD_DURATION_MS} and {MAX_PRESS_HOLD_DURATION_MS}"
+        ));
     }
     Ok(parsed)
 }
 
-fn validate_tap_max_duration_ms(parsed: u64, name: &str) -> Result<u64, String> {
-    if parsed == 0 || parsed > 10000 {
-        return Err(format!("{name} must be > 0 and <= 10000"));
-    }
-    Ok(parsed)
-}
-
-fn validate_double_tap_timeout_ms(parsed: u64, name: &str) -> Result<u64, String> {
-    if parsed == 0 || parsed > 10000 {
-        return Err(format!("{name} must be > 0 and <= 10000"));
-    }
-    Ok(parsed)
-}
-
-fn validate_double_tap_max_distance(parsed: f32, name: &str) -> Result<f32, String> {
+fn validate_press_hold_max_movement(parsed: f32, name: &str) -> Result<f32, String> {
     if !parsed.is_finite() || parsed <= 0.0 || parsed > 1.0 {
         return Err(format!("{name} must be > 0 and <= 1"));
     }
@@ -1389,13 +1306,6 @@ fn validate_swipe_min_distance(parsed: f32, name: &str) -> Result<f32, String> {
 
 fn validate_swipe_max_drift(parsed: f32, name: &str) -> Result<f32, String> {
     if !(parsed > 0.0 && parsed <= 1.0) {
-        return Err(format!("{name} must be > 0 and <= 1"));
-    }
-    Ok(parsed)
-}
-
-fn validate_tap_max_movement(parsed: f32, name: &str) -> Result<f32, String> {
-    if !parsed.is_finite() || parsed <= 0.0 || parsed > 1.0 {
         return Err(format!("{name} must be > 0 and <= 1"));
     }
     Ok(parsed)
@@ -1477,8 +1387,7 @@ fn parse_direction(raw: &str) -> Option<GestureDirection> {
         "down" => Some(GestureDirection::Down),
         "left" => Some(GestureDirection::Left),
         "right" => Some(GestureDirection::Right),
-        "tap" => Some(GestureDirection::Tap),
-        "double-tap" => Some(GestureDirection::DoubleTap),
+        "press-hold" | "tap" | "double-tap" => Some(GestureDirection::PressHold),
         _ => None,
     }
 }
@@ -1502,8 +1411,7 @@ fn direction_name(direction: GestureDirection) -> &'static str {
         GestureDirection::Down => "down",
         GestureDirection::Left => "left",
         GestureDirection::Right => "right",
-        GestureDirection::Tap => "tap",
-        GestureDirection::DoubleTap => "double-tap",
+        GestureDirection::PressHold => "press-hold",
     }
 }
 
@@ -1610,19 +1518,15 @@ pub struct RawHitboxConfig {
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct RawGestureConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub press_hold_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub press_hold_duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub press_hold_max_movement: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub swipe_min_distance: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swipe_max_drift: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tap_max_movement: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tap_min_duration_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tap_max_duration_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub double_tap_timeout_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub double_tap_max_distance: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cooldown_ms: Option<u64>,
 }
@@ -1646,21 +1550,17 @@ pub struct RawEdgepadConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bottom_edge_width: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tap_min_duration_ms: Option<u64>,
+    pub press_hold_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tap_max_duration_ms: Option<u64>,
+    pub press_hold_duration_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub double_tap_timeout_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub double_tap_max_distance: Option<f32>,
+    pub press_hold_max_movement: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swipe_min_distance: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swipe_max_drift: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub corner_hitbox: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tap_max_movement: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encoder: Option<RawEncoderConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1679,10 +1579,6 @@ pub struct RawEngineConfig {
     pub max_drift: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooldown_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tap_max_duration_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tap_max_movement: Option<f32>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default, PartialEq)]
@@ -1861,7 +1757,7 @@ mod tests {
             r#"
             device = "/dev/input/event7"
             edge_width = 0.20
-            tap_min_duration_ms = 90
+            press_hold_duration_ms = 750
             swipe_min_distance = 0.03
 
             [[gestures]]
@@ -1883,11 +1779,11 @@ mod tests {
         );
         assert_eq!(config.edge_width, 0.20);
         assert_eq!(config.edge_width_overrides, EdgeWidthOverrides::default());
-        assert_eq!(config.tap_min_duration_ms, 90);
+        assert_eq!(config.press_hold_duration_ms, 750);
         assert_eq!(config.swipe_min_distance, 0.03);
         assert_eq!(
-            config.engine_options().tap_min_duration,
-            Duration::from_millis(90)
+            config.engine_options().press_hold_duration,
+            Duration::from_millis(750)
         );
         assert_eq!(config.engine_options().swipe_min_distance, 0.03);
         assert_eq!(
@@ -1918,29 +1814,28 @@ mod tests {
     }
 
     #[test]
-    fn edgepad_config_defaults_tap_sequence_thresholds() {
+    fn edgepad_config_defaults_press_hold_thresholds() {
         let config = EdgepadConfig::parse(
             r#"
             [[gestures]]
             zone = "left"
-            direction = "tap"
+            direction = "press-hold"
             action = ["pamixer", "-t"]
             "#,
         )
         .expect("config should parse");
 
-        assert_eq!(config.tap_min_duration_ms, DEFAULT_TAP_MIN_DURATION_MS);
-        assert_eq!(config.tap_max_duration_ms, DEFAULT_TAP_MAX_DURATION_MS);
-        assert_eq!(config.double_tap_timeout_ms, DEFAULT_DOUBLE_TAP_TIMEOUT_MS);
+        assert!(config.press_hold_enabled);
+        assert_eq!(config.press_hold_duration_ms, DEFAULT_PRESS_HOLD_DURATION_MS);
         assert_eq!(
-            config.double_tap_max_distance,
-            DEFAULT_DOUBLE_TAP_MAX_DISTANCE
+            config.press_hold_max_movement,
+            DEFAULT_PRESS_HOLD_MAX_MOVEMENT
         );
         assert_eq!(config.swipe_min_distance, DEFAULT_SWIPE_MIN_DISTANCE);
     }
 
     #[test]
-    fn edgepad_config_parses_double_tap_binding_and_sequence_thresholds() {
+    fn edgepad_config_migrates_legacy_tap_and_double_tap_bindings() {
         let config = EdgepadConfig::parse(
             r#"
             tap_min_duration_ms = 30
@@ -1957,22 +1852,26 @@ mod tests {
             zone = "top"
             direction = "double-tap"
             action = ["playerctl", "stop"]
+
+            [[gestures]]
+            zone = "top-left"
+            direction = "double-tap"
+            action = ["notify-send", "corner"]
             "#,
         )
-        .expect("double-tap config should parse");
+        .expect("legacy tap config should migrate cleanly");
 
         let options = config.engine_options();
-        assert_eq!(options.tap_min_duration, Duration::from_millis(30));
-        assert_eq!(options.tap_max_duration, Duration::from_millis(220));
-        assert_eq!(options.double_tap_timeout, Duration::from_millis(360));
-        assert_eq!(options.double_tap_max_distance, 0.05);
-        assert!(options.double_tap_zones.contains(Zone::Top));
-        assert!(options.single_tap_zones.contains(Zone::Top));
-        assert_eq!(config.gestures[1].direction, GestureDirection::DoubleTap);
+        assert_eq!(options.press_hold_duration, Duration::from_millis(600));
+        assert!(options.press_hold_zones.contains(Zone::Top));
+        assert!(options.press_hold_zones.contains(Zone::TopLeft));
+        assert_eq!(config.gestures.len(), 2);
+        assert_eq!(config.gestures[0].direction, GestureDirection::PressHold);
+        assert_eq!(config.gestures[1].direction, GestureDirection::PressHold);
     }
 
     #[test]
-    fn invalid_gesture_direction_lists_double_tap_as_an_allowed_value() {
+    fn invalid_gesture_direction_lists_press_hold_as_an_allowed_value() {
         let result = EdgepadConfig::parse(
             r#"
             [[gestures]]
@@ -1984,7 +1883,7 @@ mod tests {
 
         assert_eq!(
             result.as_ref().err().map(String::as_str),
-            Some("gestures[0].direction must be one of: up, down, left, right, tap, double-tap")
+            Some("gestures[0].direction must be one of: up, down, left, right, press-hold")
         );
     }
 
@@ -2169,51 +2068,32 @@ mod tests {
     }
 
     #[test]
-    fn edgepad_config_rejects_excessive_tap_min_duration() {
-        let result = EdgepadConfig::parse(
-            r#"
-            tap_min_duration_ms = 10001
-
-            [[gestures]]
-            zone = "left"
-            direction = "tap"
-            action = ["pamixer", "-t"]
-            "#,
+    fn edgepad_config_rejects_out_of_range_press_hold_duration() {
+        let too_short = EdgepadConfig::parse("press_hold_duration_ms = 299");
+        assert_eq!(
+            too_short.as_ref().err().map(String::as_str),
+            Some("press_hold_duration_ms must be between 300 and 1500")
         );
 
+        let too_long = EdgepadConfig::parse("press_hold_duration_ms = 1501");
         assert_eq!(
-            result.as_ref().err().map(String::as_str),
-            Some("tap_min_duration_ms must be <= 10000")
+            too_long.as_ref().err().map(String::as_str),
+            Some("press_hold_duration_ms must be between 300 and 1500")
         );
     }
 
     #[test]
-    fn edgepad_config_rejects_empty_tap_duration_range() {
-        let result = EdgepadConfig::parse(
-            r#"
-            tap_min_duration_ms = 180
-            tap_max_duration_ms = 180
-            "#,
+    fn edgepad_config_rejects_invalid_press_hold_movement() {
+        let zero = EdgepadConfig::parse("press_hold_max_movement = 0.0");
+        assert_eq!(
+            zero.as_ref().err().map(String::as_str),
+            Some("press_hold_max_movement must be > 0 and <= 1")
         );
 
+        let over = EdgepadConfig::parse("press_hold_max_movement = 1.5");
         assert_eq!(
-            result.as_ref().err().map(String::as_str),
-            Some("tap_min_duration_ms must be < tap_max_duration_ms")
-        );
-    }
-
-    #[test]
-    fn edgepad_config_rejects_invalid_double_tap_thresholds() {
-        let timeout = EdgepadConfig::parse("double_tap_timeout_ms = 0");
-        assert_eq!(
-            timeout.as_ref().err().map(String::as_str),
-            Some("double_tap_timeout_ms must be > 0 and <= 10000")
-        );
-
-        let distance = EdgepadConfig::parse("double_tap_max_distance = 0.0");
-        assert_eq!(
-            distance.as_ref().err().map(String::as_str),
-            Some("double_tap_max_distance must be > 0 and <= 1")
+            over.as_ref().err().map(String::as_str),
+            Some("press_hold_max_movement must be > 0 and <= 1")
         );
     }
 
@@ -2298,17 +2178,17 @@ mod tests {
 
         assert_eq!(
             result.as_ref().err().map(String::as_str),
-            Some("gestures[0].direction=up conflicts with slider left; slider zones only allow tap or double-tap gestures")
+            Some("gestures[0].direction=up conflicts with slider left; slider zones only allow press-hold gestures")
         );
     }
 
     #[test]
-    fn edgepad_config_allows_tap_gesture_on_slider_zone() {
+    fn edgepad_config_allows_press_hold_gesture_on_slider_zone() {
         let config = EdgepadConfig::parse(
             r#"
             [[gestures]]
             zone = "left"
-            direction = "tap"
+            direction = "press-hold"
             action = ["pamixer", "-t"]
 
             [[sliders]]
@@ -2317,28 +2197,7 @@ mod tests {
             down = ["pamixer", "-i", "3"]
             "#,
         )
-        .expect("tap and slider can share a zone");
-
-        assert_eq!(config.gestures.len(), 1);
-        assert_eq!(config.sliders.len(), 1);
-    }
-
-    #[test]
-    fn edgepad_config_allows_double_tap_gesture_on_slider_zone() {
-        let config = EdgepadConfig::parse(
-            r#"
-            [[gestures]]
-            zone = "left"
-            direction = "double-tap"
-            action = ["pamixer", "-t"]
-
-            [[sliders]]
-            zone = "left"
-            up = ["pamixer", "-d", "3"]
-            down = ["pamixer", "-i", "3"]
-            "#,
-        )
-        .expect("double-tap and slider can share a zone");
+        .expect("press-hold and slider can share a zone");
 
         assert_eq!(config.gestures.len(), 1);
         assert_eq!(config.sliders.len(), 1);

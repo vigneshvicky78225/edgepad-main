@@ -40,7 +40,7 @@ Item {
     // Active detection states for visualizer / tester
     property string activeZone: "" // "top-left", "top-right", "bottom-left", "bottom-right", "left", "right", "top", "bottom", or ""
     property string activeEdge: "" // alias for activeZone
-    property string activeDirection: "" // "up", "down", "left", "right", "tap", "double-tap"
+    property string activeDirection: "" // "up", "down", "left", "right", "press-hold"
     property bool showCoordinateOverlay: true
 
     readonly property string effectiveZone: {
@@ -92,7 +92,7 @@ Item {
             }
         }
 
-        // --- Corner Hitboxes (Precedence over Edge Zones for Double-Tap) ---
+        // --- Corner Hitboxes (Precedence over Edge Zones for Press & Hold) ---
 
         // 1. Top-Left Corner
         Rectangle {
@@ -230,7 +230,7 @@ Item {
             }
         }
 
-        // --- Edge Hitboxes (Outside Corner Double-Tap Regions) ---
+        // --- Edge Hitboxes (Outside Corner Regions) ---
 
         // Left Edge Zone
         Rectangle {
@@ -408,7 +408,7 @@ Item {
 
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Pointer Motion • Taps • 2-Finger Scrolling"
+                    text: "Pointer Motion • Press & Hold • 2-Finger Scrolling"
                     color: "#95a5a6"
                     font.pixelSize: 9
                 }

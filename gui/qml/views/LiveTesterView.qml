@@ -210,18 +210,18 @@ ScrollView {
 
                     Item { Layout.fillHeight: true }
 
-                    // Safe Tap Action Triggers (Simulated)
+                    // Safe Press & Hold Action Triggers (Simulated)
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
-                            text: "Simulated Tap Triggers:"
+                            text: "Simulated Press & Hold Triggers:"
                             font.bold: true
                             font.pixelSize: 11
                             color: "#cbd5e1"
                             Layout.fillWidth: true
                         }
                         Button {
-                            text: "Configure Tap Actions →"
+                            text: "Configure Press & Hold →"
                             flat: true
                             onClicked: appWindow.navigateToPage(1)
                         }
@@ -232,24 +232,24 @@ ScrollView {
                         spacing: 8
 
                         Button {
-                            text: "🧪 ↖ Top-Left 2×"
+                            text: "🧪 ↖ Top-Left Hold"
                             Layout.fillWidth: true
-                            onClicked: edgepadController.testGestureAction("top-left", "double-tap", "shortcut", "KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_M", "Top-Left Double Tap")
+                            onClicked: edgepadController.testGestureAction("top-left", "press-hold", "shortcut", "KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_M", "Top-Left Press & Hold")
                         }
                         Button {
-                            text: "🧪 ↗ Top-Right 2×"
+                            text: "🧪 ↗ Top-Right Hold"
                             Layout.fillWidth: true
-                            onClicked: edgepadController.testGestureAction("top-right", "double-tap", "shortcut", "KEY_LEFTALT+KEY_F4", "Top-Right Double Tap")
+                            onClicked: edgepadController.testGestureAction("top-right", "press-hold", "shortcut", "KEY_LEFTALT+KEY_F4", "Top-Right Press & Hold")
                         }
                         Button {
-                            text: "🧪 ↙ Bottom-Left 2×"
+                            text: "🧪 ↙ Bottom-Left Hold"
                             Layout.fillWidth: true
-                            onClicked: edgepadController.testGestureAction("bottom-left", "double-tap", "shortcut", "KEY_LEFTMETA", "Bottom-Left Double Tap")
+                            onClicked: edgepadController.testGestureAction("bottom-left", "press-hold", "shortcut", "KEY_LEFTMETA", "Bottom-Left Press & Hold")
                         }
                         Button {
-                            text: "🧪 ↘ Bottom-Right 2×"
+                            text: "🧪 ↘ Bottom-Right Hold"
                             Layout.fillWidth: true
-                            onClicked: edgepadController.testGestureAction("bottom-right", "double-tap", "shortcut", "KEY_LEFTCTRL+KEY_LEFTALT+KEY_T", "Bottom-Right Double Tap")
+                            onClicked: edgepadController.testGestureAction("bottom-right", "press-hold", "shortcut", "KEY_LEFTCTRL+KEY_LEFTALT+KEY_T", "Bottom-Right Press & Hold")
                         }
                     }
 

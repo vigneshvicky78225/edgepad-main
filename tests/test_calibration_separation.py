@@ -60,13 +60,11 @@ class TestCalibrationSeparation(unittest.TestCase):
     def test_gesture_validation_independent(self):
         """Validates gesture recognition thresholds independently from physical hitboxes."""
         valid_gesture = {
+            "press_hold_enabled": True,
+            "press_hold_duration_ms": 600,
+            "press_hold_max_movement": 0.04,
             "swipe_min_distance": 0.08,
             "swipe_max_drift": 0.04,
-            "tap_max_movement": 0.04,
-            "tap_min_duration_ms": 40,
-            "tap_max_duration_ms": 200,
-            "double_tap_timeout_ms": 300,
-            "double_tap_max_distance": 0.08,
             "cooldown_ms": 250,
         }
         ok, errors = validate_gesture_config(valid_gesture)
@@ -79,13 +77,12 @@ class TestCalibrationSeparation(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("swipe_max_drift" in e for e in errors))
 
-        # Inverted tap timings (min >= max)
+        # Out-of-range press_hold_duration_ms (< 300)
         bad_timing = copy.deepcopy(valid_gesture)
-        bad_timing["tap_min_duration_ms"] = 300
-        bad_timing["tap_max_duration_ms"] = 200
+        bad_timing["press_hold_duration_ms"] = 200
         ok, errors = validate_gesture_config(bad_timing)
         self.assertFalse(ok)
-        self.assertTrue(any("must be less than" in e for e in errors))
+        self.assertTrue(any("press_hold_duration_ms" in e for e in errors))
 
     def test_toml_independent_serialization_and_roundtrip(self):
         """TOML serializer preserves independent [hitbox] and [gesture] tables."""
@@ -96,7 +93,7 @@ class TestCalibrationSeparation(unittest.TestCase):
         cfg["hitbox"]["corner_height"] = 0.20
 
         cfg["gesture"]["swipe_min_distance"] = 0.12
-        cfg["gesture"]["double_tap_timeout_ms"] = 450
+        cfg["gesture"]["press_hold_duration_ms"] = 750
 
         toml_str = cm.to_toml_string(cfg)
         self.assertIn("[hitbox]", toml_str)
@@ -105,7 +102,7 @@ class TestCalibrationSeparation(unittest.TestCase):
         self.assertIn("corner_width = 0.2500", toml_str)
         self.assertIn("corner_height = 0.2000", toml_str)
         self.assertIn("swipe_min_distance = 0.1200", toml_str)
-        self.assertIn("double_tap_timeout_ms = 450", toml_str)
+        self.assertIn("press_hold_duration_ms = 750", toml_str)
 
         # Roundtrip via file
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -120,7 +117,7 @@ class TestCalibrationSeparation(unittest.TestCase):
             self.assertAlmostEqual(loaded["hitbox"]["corner_width"], 0.25, places=4)
             self.assertAlmostEqual(loaded["hitbox"]["corner_height"], 0.20, places=4)
             self.assertAlmostEqual(loaded["gesture"]["swipe_min_distance"], 0.12, places=4)
-            self.assertEqual(loaded["gesture"]["double_tap_timeout_ms"], 450)
+            self.assertEqual(loaded["gesture"]["press_hold_duration_ms"], 750)
 
     def test_controller_update_hitbox_preserves_gesture_settings(self):
         """Changing hitbox settings in controller never mutates gesture thresholds."""
@@ -156,24 +153,21 @@ class TestCalibrationSeparation(unittest.TestCase):
 
             # Update Gesture settings
             ctrl.updateGestureSettings(
-                0.14, # swipe_min_dist
-                0.07, # swipe_max_drift
-                0.03, # tap_max_mov
-                35,   # tap_min_dur
-                220,  # tap_max_dur
-                350,  # dbl_tap_timeout
-                0.09, # dbl_tap_max_dist
-                240,  # cooldown_ms
+                True,  # press_hold_enabled
+                750,   # press_hold_duration_ms
+                0.03,  # press_hold_max_movement
+                0.14,  # swipe_min_dist
+                0.07,  # swipe_max_drift
+                240,   # cooldown_ms
             )
 
             # Gesture settings should be updated
             g = ctrl.gestureSettings
+            self.assertTrue(g["press_hold_enabled"])
+            self.assertEqual(g["press_hold_duration_ms"], 750)
+            self.assertAlmostEqual(g["press_hold_max_movement"], 0.03, places=2)
             self.assertAlmostEqual(g["swipe_min_distance"], 0.14, places=2)
             self.assertAlmostEqual(g["swipe_max_drift"], 0.07, places=2)
-            self.assertAlmostEqual(g["tap_max_movement"], 0.03, places=2)
-            self.assertEqual(g["tap_min_duration_ms"], 35)
-            self.assertEqual(g["tap_max_duration_ms"], 220)
-            self.assertEqual(g["double_tap_timeout_ms"], 350)
 
             # Hitbox settings must remain strictly identical
             self.assertEqual(ctrl.hitboxSettings, initial_hitbox)
@@ -187,7 +181,7 @@ class TestCalibrationSeparation(unittest.TestCase):
 
             # Change both
             ctrl.updateHitboxSettings(0.30, 0.30, 0.25, 0.25, 0.28, 0.28)
-            ctrl.updateGestureSettings(0.18, 0.09, 0.05, 50, 250, 400, 0.10, 300)
+            ctrl.updateGestureSettings(True, 900, 0.05, 0.18, 0.09, 300)
 
             # Restore only Hitbox defaults
             ctrl.restoreHitboxDefaults()
@@ -198,7 +192,7 @@ class TestCalibrationSeparation(unittest.TestCase):
 
             # Gesture settings must retain the modified values
             self.assertAlmostEqual(ctrl.gestureSettings["swipe_min_distance"], 0.18, places=2)
-            self.assertEqual(ctrl.gestureSettings["double_tap_timeout_ms"], 400)
+            self.assertEqual(ctrl.gestureSettings["press_hold_duration_ms"], 900)
 
     def test_controller_restore_gesture_defaults(self):
         """Restoring gesture defaults resets only gesture parameters without touching hitboxes."""
@@ -208,14 +202,14 @@ class TestCalibrationSeparation(unittest.TestCase):
 
             # Change both
             ctrl.updateHitboxSettings(0.30, 0.30, 0.25, 0.25, 0.28, 0.28)
-            ctrl.updateGestureSettings(0.18, 0.09, 0.05, 50, 250, 400, 0.10, 300)
+            ctrl.updateGestureSettings(True, 900, 0.05, 0.18, 0.09, 300)
 
             # Restore only Gesture defaults
             ctrl.restoreGestureDefaults()
 
             g = ctrl.gestureSettings
             self.assertAlmostEqual(g["swipe_min_distance"], DEFAULT_GESTURE_CONFIG["swipe_min_distance"], places=2)
-            self.assertEqual(g["double_tap_timeout_ms"], DEFAULT_GESTURE_CONFIG["double_tap_timeout_ms"])
+            self.assertEqual(g["press_hold_duration_ms"], DEFAULT_GESTURE_CONFIG["press_hold_duration_ms"])
 
             # Hitbox settings must retain the modified values
             self.assertAlmostEqual(ctrl.hitboxSettings["left_edge_width"], 0.30, places=2)
@@ -248,8 +242,8 @@ class TestCalibrationSeparation(unittest.TestCase):
         self.assertIn("applyGestureCalibration", gesture_content)
         self.assertIn("swipeMinSlider", gesture_content)
         self.assertIn("swipeDriftSlider", gesture_content)
-        self.assertIn("tapMovementSlider", gesture_content)
-        self.assertIn("doubleTapTimeoutSlider", gesture_content)
+        self.assertIn("pressHoldMovementSlider", gesture_content)
+        self.assertIn("pressHoldDurationSlider", gesture_content)
         self.assertIn("encoderStepSlider", gesture_content)
         self.assertNotIn("cornerWidthSlider", gesture_content)
 

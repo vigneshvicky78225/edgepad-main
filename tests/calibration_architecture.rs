@@ -138,12 +138,12 @@ fn hitbox_raw_to_normalized_conversion_handles_nonzero_min() {
 }
 
 #[test]
-fn gesture_changing_tap_tolerance_does_not_change_zone_boundaries() {
+fn gesture_changing_press_hold_tolerance_does_not_change_zone_boundaries() {
     let mut config = EdgepadConfig::default();
     let initial_hitbox = config.hitbox;
 
-    // Adjust tap movement threshold from 0.04 to 0.12
-    config.gesture.tap_max_movement = 0.12;
+    // Adjust press-hold movement threshold from 0.04 to 0.12
+    config.gesture.press_hold_max_movement = 0.12;
 
     assert_eq!(config.hitbox, initial_hitbox);
     let engine = Engine::new(test_capabilities(), config.hitbox.resolved_edge_widths());
@@ -152,12 +152,12 @@ fn gesture_changing_tap_tolerance_does_not_change_zone_boundaries() {
 }
 
 #[test]
-fn gesture_changing_double_tap_timeout_does_not_change_hitbox_dimensions() {
+fn gesture_changing_press_hold_duration_does_not_change_hitbox_dimensions() {
     let mut config = EdgepadConfig::default();
     let initial_corner_w = config.hitbox.corner_width;
     let initial_corner_h = config.hitbox.corner_height;
 
-    config.gesture.double_tap_timeout_ms = 600;
+    config.gesture.press_hold_duration_ms = 900;
 
     assert_eq!(config.hitbox.corner_width, initial_corner_w);
     assert_eq!(config.hitbox.corner_height, initial_corner_h);
@@ -199,8 +199,8 @@ fn cross_system_update_hitbox_preserves_gesture_thresholds() {
     let mut config = EdgepadConfig::default();
     config.gesture.swipe_min_distance = 0.15;
     config.gesture.swipe_max_drift = 0.07;
-    config.gesture.tap_max_movement = 0.035;
-    config.gesture.double_tap_timeout_ms = 350;
+    config.gesture.press_hold_max_movement = 0.035;
+    config.gesture.press_hold_duration_ms = 750;
 
     let new_hitbox = HitboxConfig {
         edge_width: 0.18,
@@ -217,8 +217,8 @@ fn cross_system_update_hitbox_preserves_gesture_thresholds() {
     assert_eq!(config.hitbox, new_hitbox);
     assert_eq!(config.gesture.swipe_min_distance, 0.15);
     assert_eq!(config.gesture.swipe_max_drift, 0.07);
-    assert_eq!(config.gesture.tap_max_movement, 0.035);
-    assert_eq!(config.gesture.double_tap_timeout_ms, 350);
+    assert_eq!(config.gesture.press_hold_max_movement, 0.035);
+    assert_eq!(config.gesture.press_hold_duration_ms, 750);
 }
 
 #[test]
@@ -229,13 +229,11 @@ fn cross_system_update_gesture_preserves_hitbox_geometry() {
     config.hitbox.corner_height = 0.17;
 
     let new_gesture = GestureConfig {
+        press_hold_enabled: true,
+        press_hold_duration_ms: 800,
+        press_hold_max_movement: 0.025,
         swipe_min_distance: 0.14,
         swipe_max_drift: 0.06,
-        tap_max_movement: 0.025,
-        tap_min_duration_ms: 30,
-        tap_max_duration_ms: 180,
-        double_tap_timeout_ms: 280,
-        double_tap_max_distance: 0.09,
         cooldown_ms: 220,
     };
 
@@ -262,13 +260,11 @@ corner_width = 0.2200
 corner_height = 0.1900
 
 [gesture]
+press_hold_enabled = true
+press_hold_duration_ms = 650
+press_hold_max_movement = 0.0300
 swipe_min_distance = 0.0900
 swipe_max_drift = 0.0450
-tap_max_movement = 0.0300
-tap_min_duration_ms = 35
-tap_max_duration_ms = 190
-double_tap_timeout_ms = 320
-double_tap_max_distance = 0.0750
 cooldown_ms = 240
 "#;
 
@@ -281,12 +277,10 @@ cooldown_ms = 240
     assert_eq!(config.hitbox.corner_width, 0.22);
     assert_eq!(config.hitbox.corner_height, 0.19);
 
+    assert!(config.gesture.press_hold_enabled);
+    assert_eq!(config.gesture.press_hold_duration_ms, 650);
+    assert_eq!(config.gesture.press_hold_max_movement, 0.03);
     assert_eq!(config.gesture.swipe_min_distance, 0.09);
     assert_eq!(config.gesture.swipe_max_drift, 0.045);
-    assert_eq!(config.gesture.tap_max_movement, 0.03);
-    assert_eq!(config.gesture.tap_min_duration_ms, 35);
-    assert_eq!(config.gesture.tap_max_duration_ms, 190);
-    assert_eq!(config.gesture.double_tap_timeout_ms, 320);
-    assert_eq!(config.gesture.double_tap_max_distance, 0.075);
     assert_eq!(config.gesture.cooldown_ms, 240);
 }

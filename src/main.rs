@@ -53,6 +53,7 @@ Commands:
   daemon      Run the live edge-gesture proxy
   gui         Launch graphical settings interface
   dump        Capture touchpad events into a replay fixture
+  record-shortcut  Record a keyboard shortcut using exclusive evdev grab
   proxy       Run a bounded live proxy session for diagnostics
   replay      Replay a parsed fixture through the recognizer
   replay-raw  Replay a raw evdev capture through routing and output composition
@@ -257,6 +258,36 @@ fn run() -> Result<i32, String> {
             let args = parse_dump_args(args.into_iter())?;
             let device_path = args.device.resolve(&args.input_root)?;
             dump(&device_path, &args.out, args.frames, args.raw).map(|()| 0)
+        }
+        Some("record-shortcut") => {
+            let mut input_root = PathBuf::from("/dev/input");
+            let mut timeout_secs: u64 = 15;
+            let mut iter = args;
+            while let Some(arg) = iter.next() {
+                match arg.as_str() {
+                    "--input-root" | "--root" => {
+                        let val = iter
+                            .next()
+                            .ok_or_else(|| format!("missing value for {arg}"))?;
+                        input_root = PathBuf::from(val);
+                    }
+                    "--timeout" => {
+                        let val = iter
+                            .next()
+                            .ok_or_else(|| "missing value for --timeout".to_string())?;
+                        timeout_secs = val
+                            .parse::<u64>()
+                            .map_err(|_| format!("invalid --timeout value: {val}"))?;
+                    }
+                    "--json" => {}
+                    "-h" | "--help" => {
+                        println!("usage: edgepad record-shortcut [--input-root <dir>] [--timeout <secs>] [--json]");
+                        return Ok(0);
+                    }
+                    other => return Err(format!("unknown argument for record-shortcut: {other}")),
+                }
+            }
+            edgepad::shortcut_recorder::run_cli_recorder(&input_root, timeout_secs).map(|()| 0)
         }
         Some("proxy") => {
             let args = args.collect::<Vec<_>>();
@@ -1746,12 +1777,11 @@ fn edge_widths_label(widths: EdgeWidths) -> String {
 fn print_recognition_profile(profile: &RecognitionProfile) {
     println!("profile: {}", profile.source_label());
     println!(
-        "profile_settings: edge_widths={} tap_min_duration_ms={} tap_max_duration_ms={} double_tap_timeout_ms={} double_tap_max_distance={:.3} swipe_min_distance={:.3} sliders={}",
+        "profile_settings: edge_widths={} press_hold_enabled={} press_hold_duration_ms={} press_hold_max_movement={:.3} swipe_min_distance={:.3} sliders={}",
         edge_widths_label(profile.edge_widths),
-        profile.engine_options.tap_min_duration.as_millis(),
-        profile.engine_options.tap_max_duration.as_millis(),
-        profile.engine_options.double_tap_timeout.as_millis(),
-        profile.engine_options.double_tap_max_distance,
+        profile.engine_options.press_hold_enabled,
+        profile.engine_options.press_hold_duration.as_millis(),
+        profile.engine_options.press_hold_max_movement,
         profile.engine_options.swipe_min_distance,
         profile.slider_specs.len()
     );
@@ -1994,8 +2024,7 @@ fn direction_name(direction: GestureDirection) -> &'static str {
         GestureDirection::Down => "down",
         GestureDirection::Left => "left",
         GestureDirection::Right => "right",
-        GestureDirection::Tap => "tap",
-        GestureDirection::DoubleTap => "double-tap",
+        GestureDirection::PressHold => "press-hold",
     }
 }
 

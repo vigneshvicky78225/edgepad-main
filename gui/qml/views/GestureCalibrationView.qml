@@ -86,9 +86,8 @@ ScrollView {
                     onClicked: {
                         swipeMinSlider.value = 6
                         swipeDriftSlider.value = 5
-                        tapMovementSlider.value = 3
-                        tapDurationSlider.value = 160
-                        doubleTapTimeoutSlider.value = 250
+                        pressHoldMovementSlider.value = 3
+                        pressHoldDurationSlider.value = 450
                         encoderStepSlider.value = 35
                         syncToController()
                     }
@@ -100,9 +99,8 @@ ScrollView {
                     onClicked: {
                         swipeMinSlider.value = 8
                         swipeDriftSlider.value = 4
-                        tapMovementSlider.value = 4
-                        tapDurationSlider.value = 200
-                        doubleTapTimeoutSlider.value = 300
+                        pressHoldMovementSlider.value = 4
+                        pressHoldDurationSlider.value = 600
                         encoderStepSlider.value = 50
                         syncToController()
                     }
@@ -114,9 +112,8 @@ ScrollView {
                     onClicked: {
                         swipeMinSlider.value = 12
                         swipeDriftSlider.value = 3
-                        tapMovementSlider.value = 5
-                        tapDurationSlider.value = 240
-                        doubleTapTimeoutSlider.value = 350
+                        pressHoldMovementSlider.value = 5
+                        pressHoldDurationSlider.value = 900
                         encoderStepSlider.value = 75
                         syncToController()
                     }
@@ -134,7 +131,7 @@ ScrollView {
             columnSpacing: 16
             Layout.alignment: Qt.AlignTop
 
-            // Left Column: Swipe Dynamics & Tap Detection
+            // Left Column: Swipe Dynamics & Press & Hold Detection
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 16
@@ -241,23 +238,23 @@ ScrollView {
                     }
                 }
 
-                // Card 2: Tap Detection & Timings
+                // Card 2: Press & Hold Detection & Timings
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: tapCol.implicitHeight + 28
+                    implicitHeight: pressHoldCol.implicitHeight + 28
                     radius: 12
                     color: "#1b1f28"
                     border.color: "#28303f"
                     border.width: 1
 
                     ColumnLayout {
-                        id: tapCol
+                        id: pressHoldCol
                         anchors.fill: parent
                         anchors.margins: 16
                         spacing: 14
 
                         Text {
-                            text: "Tap Timings"
+                            text: "Press & Hold Timings"
                             font.bold: true
                             font.pixelSize: 15
                             color: "#ffffff"
@@ -265,26 +262,26 @@ ScrollView {
 
                         Rectangle { Layout.fillWidth: true; height: 1; color: "#252e3d" }
 
-                        // 3. Stationary Tap Movement Tolerance
+                        // 3. Stationary Hold Movement Tolerance
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "Stationary Tap Tolerance"; color: "#f1f5f9"; font.pixelSize: 13; font.bold: true }
+                                Text { text: "Press & Hold Movement Tolerance"; color: "#f1f5f9"; font.pixelSize: 13; font.bold: true }
                                 Item { Layout.fillWidth: true }
                                 Rectangle {
-                                    implicitWidth: tapMoveValText.implicitWidth + 12
+                                    implicitWidth: holdMoveValText.implicitWidth + 12
                                     implicitHeight: 20
                                     radius: 10
                                     color: "#16281e"
                                     border.color: "#22c55e"
                                     border.width: 1
                                     Text {
-                                        id: tapMoveValText
+                                        id: holdMoveValText
                                         anchors.centerIn: parent
-                                        text: (tapMovementSlider.value / 100.0).toFixed(2) + " (" + Math.round((tapMovementSlider.value / 100.0) * root.rawWidth) + " raw units)"
+                                        text: (pressHoldMovementSlider.value / 100.0).toFixed(2) + " (" + Math.round((pressHoldMovementSlider.value / 100.0) * root.rawWidth) + " raw units)"
                                         color: "#4ade80"
                                         font.bold: true
                                         font.pixelSize: 11
@@ -293,7 +290,7 @@ ScrollView {
                             }
 
                             Slider {
-                                id: tapMovementSlider
+                                id: pressHoldMovementSlider
                                 Layout.fillWidth: true
                                 from: 1
                                 to: 15
@@ -303,26 +300,26 @@ ScrollView {
                             }
                         }
 
-                        // 4. Max Tap Duration
+                        // 4. Press & Hold Duration
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "Max Tap Duration"; color: "#f1f5f9"; font.pixelSize: 13; font.bold: true }
+                                Text { text: "Press & Hold Duration"; color: "#f1f5f9"; font.pixelSize: 13; font.bold: true }
                                 Item { Layout.fillWidth: true }
                                 Rectangle {
-                                    implicitWidth: tapDurValText.implicitWidth + 12
+                                    implicitWidth: holdDurValText.implicitWidth + 12
                                     implicitHeight: 20
                                     radius: 10
                                     color: "#16281e"
                                     border.color: "#22c55e"
                                     border.width: 1
                                     Text {
-                                        id: tapDurValText
+                                        id: holdDurValText
                                         anchors.centerIn: parent
-                                        text: tapDurationSlider.value + " ms"
+                                        text: Math.round(pressHoldDurationSlider.value) + " ms"
                                         color: "#4ade80"
                                         font.bold: true
                                         font.pixelSize: 11
@@ -331,50 +328,12 @@ ScrollView {
                             }
 
                             Slider {
-                                id: tapDurationSlider
+                                id: pressHoldDurationSlider
                                 Layout.fillWidth: true
-                                from: 50
-                                to: 600
+                                from: 300
+                                to: 1500
                                 stepSize: 25
-                                value: 200
-                                onMoved: syncToController()
-                            }
-                        }
-
-                        // 5. Double-Tap Timeout
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 4
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Text { text: "Double-Tap Interval"; color: "#f1f5f9"; font.pixelSize: 13; font.bold: true }
-                                Item { Layout.fillWidth: true }
-                                Rectangle {
-                                    implicitWidth: dblTapValText.implicitWidth + 12
-                                    implicitHeight: 20
-                                    radius: 10
-                                    color: "#271b36"
-                                    border.color: "#af7ac5"
-                                    border.width: 1
-                                    Text {
-                                        id: dblTapValText
-                                        anchors.centerIn: parent
-                                        text: doubleTapTimeoutSlider.value + " ms"
-                                        color: "#d8b4fe"
-                                        font.bold: true
-                                        font.pixelSize: 11
-                                    }
-                                }
-                            }
-
-                            Slider {
-                                id: doubleTapTimeoutSlider
-                                Layout.fillWidth: true
-                                from: 100
-                                to: 800
-                                stepSize: 25
-                                value: 300
+                                value: 600
                                 onMoved: syncToController()
                             }
                         }
@@ -584,9 +543,8 @@ ScrollView {
         var g = edgepadController.gestureSettings || {};
         swipeMinSlider.value = Math.round((g.swipe_min_distance || 0.08) * 100);
         swipeDriftSlider.value = Math.round((g.swipe_max_drift || 0.04) * 100);
-        tapMovementSlider.value = Math.round((g.tap_max_movement || 0.04) * 100);
-        doubleTapTimeoutSlider.value = g.double_tap_timeout_ms || 300;
-        tapDurationSlider.value = g.tap_max_duration_ms || 200;
+        pressHoldMovementSlider.value = Math.round((g.press_hold_max_movement || 0.04) * 100);
+        pressHoldDurationSlider.value = g.press_hold_duration_ms || 600;
 
         encoderEnabledSwitch.checked = Boolean(edgepadController.encoderEnabled);
         encoderStepSlider.value = edgepadController.encoderStepSize || 50;
@@ -598,13 +556,11 @@ ScrollView {
         if (!edgepadController) return;
         var g = edgepadController.gestureSettings || {};
         edgepadController.updateGestureSettings(
+            g.press_hold_enabled !== undefined ? Boolean(g.press_hold_enabled) : true,
+            Math.round(pressHoldDurationSlider.value),
+            pressHoldMovementSlider.value / 100.0,
             swipeMinSlider.value / 100.0,
             swipeDriftSlider.value / 100.0,
-            tapMovementSlider.value / 100.0,
-            g.tap_min_duration_ms || 40,
-            Math.round(tapDurationSlider.value),
-            Math.round(doubleTapTimeoutSlider.value),
-            g.double_tap_max_distance || 0.08,
             g.cooldown_ms || 250
         );
     }

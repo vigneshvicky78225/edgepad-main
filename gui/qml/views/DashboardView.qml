@@ -280,7 +280,7 @@ ScrollView {
                     }
 
                     Button {
-                        text: "Configure Tap Actions"
+                        text: "Configure Press & Hold"
                         highlighted: true
                         onClicked: appWindow.navigateToPage(1)
                     }
@@ -298,7 +298,7 @@ ScrollView {
                     rowSpacing: 10
                     columnSpacing: 14
 
-                    // Left Column: Corner Double-Tap Shortcuts
+                    // Left Column: Corner Press & Hold Shortcuts
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: 140
@@ -321,7 +321,7 @@ ScrollView {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text {
-                                    text: "🎯 Corner Double-Taps"
+                                    text: "✋ Corner Press & Hold"
                                     font.bold: true
                                     font.pixelSize: 12
                                     color: "#3daee9"
@@ -335,22 +335,22 @@ ScrollView {
                             }
 
                             Text {
-                                text: "↖ Top-Left:  " + ((edgepadController && edgepadController.cornerTapRules && edgepadController.cornerTapRules["top-left"]) ? edgepadController.cornerTapRules["top-left"].shortcutDisplay : "Unset")
+                                text: "↖ Top-Left:  " + ((edgepadController && edgepadController.pressHoldZoneRules && edgepadController.pressHoldZoneRules["top-left"]) ? edgepadController.pressHoldZoneRules["top-left"].shortcutDisplay : "Unset")
                                 font.pixelSize: 11
                                 color: "#ecf0f1"
                             }
                             Text {
-                                text: "↗ Top-Right:  " + ((edgepadController && edgepadController.cornerTapRules && edgepadController.cornerTapRules["top-right"]) ? edgepadController.cornerTapRules["top-right"].shortcutDisplay : "Unset")
+                                text: "↗ Top-Right:  " + ((edgepadController && edgepadController.pressHoldZoneRules && edgepadController.pressHoldZoneRules["top-right"]) ? edgepadController.pressHoldZoneRules["top-right"].shortcutDisplay : "Unset")
                                 font.pixelSize: 11
                                 color: "#ecf0f1"
                             }
                             Text {
-                                text: "↙ Bottom-Left:  " + ((edgepadController && edgepadController.cornerTapRules && edgepadController.cornerTapRules["bottom-left"]) ? edgepadController.cornerTapRules["bottom-left"].shortcutDisplay : "Unset")
+                                text: "↙ Bottom-Left:  " + ((edgepadController && edgepadController.pressHoldZoneRules && edgepadController.pressHoldZoneRules["bottom-left"]) ? edgepadController.pressHoldZoneRules["bottom-left"].shortcutDisplay : "Unset")
                                 font.pixelSize: 11
                                 color: "#ecf0f1"
                             }
                             Text {
-                                text: "↘ Bottom-Right:  " + ((edgepadController && edgepadController.cornerTapRules && edgepadController.cornerTapRules["bottom-right"]) ? edgepadController.cornerTapRules["bottom-right"].shortcutDisplay : "Unset")
+                                text: "↘ Bottom-Right:  " + ((edgepadController && edgepadController.pressHoldZoneRules && edgepadController.pressHoldZoneRules["bottom-right"]) ? edgepadController.pressHoldZoneRules["bottom-right"].shortcutDisplay : "Unset")
                                 font.pixelSize: 11
                                 color: "#ecf0f1"
                             }

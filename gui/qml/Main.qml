@@ -121,7 +121,7 @@ ApplicationWindow {
         if (typeof pageIndex === "string") {
             var targets = {
                 "dashboard": 0,
-                "tap-actions": 1,
+                "press-hold": 1,
                 "gestures": 2,
                 "calibration": 3,
                 "gesture-calibration": 3,
@@ -176,7 +176,7 @@ ApplicationWindow {
                 Repeater {
                     model: [
                         { name: "Dashboard", icon: "📊", page: 0 },
-                        { name: "Tap Actions", icon: "🎯", page: 1 },
+                        { name: "Press & Hold", icon: "✋", page: 1 },
                         { name: "Edge Gestures", icon: "⚡", page: 2 },
                         { name: "Calibration", icon: "🎛️", page: 3 },
                         { name: "Live Tester", icon: "🧪", page: 4 },
@@ -268,7 +268,7 @@ ApplicationWindow {
             currentIndex: 0
 
             DashboardView { id: dashboardViewItem }
-            TapActionsView { id: tapActionsViewItem }
+            PressHoldView { id: pressHoldViewItem }
             GesturesView { id: gesturesViewItem }
             GestureCalibrationView {}
             LiveTesterView {}

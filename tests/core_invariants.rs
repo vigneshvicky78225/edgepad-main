@@ -232,43 +232,61 @@ fn physical_button_on_non_buttonpad_does_not_preempt_edge_ownership() {
     let mut engine = Engine::new(test_caps(), EdgeWidths::all(0.10));
 
     engine
-        .process_frame(&[
-            Event::slot(0),
-            Event::tracking_id(20),
-            Event::x(20),
-            Event::y(300),
-        ])
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(20),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
+        )
         .expect("left edge contact is valid");
     assert!(engine.update_physical_button(BTN_LEFT, true).is_empty());
 
+    let held = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(held.gestures.len(), 1);
+    assert_eq!(held.gestures[0].direction, GestureDirection::PressHold);
+
     let up = engine
-        .process_frame(&[Event::slot(0), Event::tracking_id(-1)])
+        .process_frame_at(
+            &[Event::slot(0), Event::tracking_id(-1)],
+            Duration::from_millis(1650),
+        )
         .expect("separate button does not cancel edge gesture");
     assert!(up.passthrough.is_empty());
-    assert_eq!(up.gestures.len(), 1);
-    assert_eq!(up.gestures[0].direction, GestureDirection::Tap);
+    assert!(up.gestures.is_empty());
 }
 
 #[test]
-fn buttonpad_tap_without_hardware_button_remains_edge_gesture() {
+fn buttonpad_press_hold_without_hardware_button_remains_edge_gesture() {
     let mut engine = Engine::new(test_caps(), EdgeWidths::all(0.10));
     engine.set_buttonpad(true);
 
     engine
-        .process_frame(&[
-            Event::slot(0),
-            Event::tracking_id(20),
-            Event::x(20),
-            Event::y(300),
-        ])
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(20),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
+        )
         .expect("left edge contact is valid");
+    let held = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(held.gestures.len(), 1);
+    assert_eq!(held.gestures[0].direction, GestureDirection::PressHold);
+
     let up = engine
-        .process_frame(&[Event::slot(0), Event::tracking_id(-1)])
-        .expect("tap release is valid");
+        .process_frame_at(
+            &[Event::slot(0), Event::tracking_id(-1)],
+            Duration::from_millis(1650),
+        )
+        .expect("release is valid");
 
     assert!(up.passthrough.is_empty());
-    assert_eq!(up.gestures.len(), 1);
-    assert_eq!(up.gestures[0].direction, GestureDirection::Tap);
+    assert!(up.gestures.is_empty());
 }
 
 #[test]
@@ -411,7 +429,7 @@ fn buttonpad_press_keeps_emitted_slider_steps_but_cancels_future_steps_and_gestu
 }
 
 #[test]
-fn slider_edge_touch_still_emits_tap_on_release() {
+fn slider_edge_touch_without_motion_still_triggers_press_hold_at_threshold() {
     let mut engine = Engine::with_sliders(
         test_caps(),
         EdgeWidths::all(0.10),
@@ -423,26 +441,26 @@ fn slider_edge_touch_still_emits_tap_on_release() {
     );
 
     engine
-        .process_frame(&[
-            Event::slot(0),
-            Event::tracking_id(23),
-            Event::x(20),
-            Event::y(300),
-        ])
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(23),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
+        )
         .expect("left slider contact is valid");
 
-    let up = engine
-        .process_frame(&[Event::slot(0), Event::tracking_id(-1)])
-        .expect("slider tap release is valid");
-
-    assert!(up.slider_steps.is_empty());
-    assert_eq!(up.gestures.len(), 1);
-    assert_eq!(up.gestures[0].zone, Zone::Left);
-    assert_eq!(up.gestures[0].direction, GestureDirection::Tap);
+    let held = engine.advance_time(Duration::from_millis(1600));
+    assert!(held.slider_steps.is_empty());
+    assert_eq!(held.gestures.len(), 1);
+    assert_eq!(held.gestures[0].zone, Zone::Left);
+    assert_eq!(held.gestures[0].direction, GestureDirection::PressHold);
 }
 
 #[test]
-fn slider_step_inside_tap_slop_consumes_release_gesture() {
+fn slider_step_inside_movement_threshold_cancels_press_hold() {
     let mut engine = Engine::with_sliders(
         test_caps(),
         EdgeWidths::all(0.10),
@@ -451,41 +469,6 @@ fn slider_step_inside_tap_slop_consumes_release_gesture() {
             axis: SliderAxis::Vertical,
             step: 0.01,
         }],
-    );
-
-    engine
-        .process_frame(&[
-            Event::slot(0),
-            Event::tracking_id(24),
-            Event::x(20),
-            Event::y(300),
-        ])
-        .expect("left slider contact is valid");
-
-    let moved = engine
-        .process_frame(&[Event::slot(0), Event::y(310)])
-        .expect("movement inside tap slop emits a configured slider step");
-    assert_eq!(moved.slider_steps.len(), 1);
-
-    let up = engine
-        .process_frame(&[Event::slot(0), Event::tracking_id(-1)])
-        .expect("consumed slider contact releases cleanly");
-
-    assert!(up.gestures.is_empty());
-    assert!(up.slider_steps.is_empty());
-    assert!(up.passthrough.is_empty());
-}
-
-#[test]
-fn short_edge_touch_does_not_emit_tap_when_timing_is_known() {
-    let mut engine = Engine::with_options(
-        test_caps(),
-        EdgeWidths::all(0.10),
-        Vec::new(),
-        EngineOptions {
-            tap_min_duration: Duration::from_millis(80),
-            ..EngineOptions::default()
-        },
     );
 
     engine
@@ -498,89 +481,26 @@ fn short_edge_touch_does_not_emit_tap_when_timing_is_known() {
             ],
             Duration::from_millis(1000),
         )
-        .expect("left edge contact is valid");
+        .expect("left slider contact is valid");
+
+    let moved = engine
+        .process_frame_at(&[Event::slot(0), Event::y(310)], Duration::from_millis(1050))
+        .expect("movement emits a configured slider step");
+    assert_eq!(moved.slider_steps.len(), 1);
+
+    let after = engine.advance_time(Duration::from_millis(1700));
+    assert!(after.gestures.is_empty());
 
     let up = engine
         .process_frame_at(
             &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1079),
+            Duration::from_millis(1750),
         )
-        .expect("short tap release is valid");
+        .expect("consumed slider contact releases cleanly");
 
     assert!(up.gestures.is_empty());
+    assert!(up.slider_steps.is_empty());
     assert!(up.passthrough.is_empty());
-}
-
-#[test]
-fn edge_touch_at_tap_min_duration_emits_tap() {
-    let mut engine = Engine::with_options(
-        test_caps(),
-        EdgeWidths::all(0.10),
-        Vec::new(),
-        EngineOptions {
-            tap_min_duration: Duration::from_millis(80),
-            ..EngineOptions::default()
-        },
-    );
-
-    engine
-        .process_frame_at(
-            &[
-                Event::slot(0),
-                Event::tracking_id(25),
-                Event::x(20),
-                Event::y(300),
-            ],
-            Duration::from_millis(1000),
-        )
-        .expect("left edge contact is valid");
-
-    let up = engine
-        .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1080),
-        )
-        .expect("tap release is valid");
-
-    assert_eq!(up.gestures.len(), 1);
-    assert_eq!(up.gestures[0].zone, Zone::Left);
-    assert_eq!(up.gestures[0].direction, GestureDirection::Tap);
-}
-
-#[test]
-fn zero_tap_min_duration_allows_immediate_tap() {
-    let mut engine = Engine::with_options(
-        test_caps(),
-        EdgeWidths::all(0.10),
-        Vec::new(),
-        EngineOptions {
-            tap_min_duration: Duration::ZERO,
-            ..EngineOptions::default()
-        },
-    );
-
-    engine
-        .process_frame_at(
-            &[
-                Event::slot(0),
-                Event::tracking_id(26),
-                Event::x(20),
-                Event::y(300),
-            ],
-            Duration::from_millis(1000),
-        )
-        .expect("left edge contact is valid");
-
-    let up = engine
-        .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1000),
-        )
-        .expect("immediate tap release is valid");
-
-    assert_eq!(up.gestures.len(), 1);
-    assert_eq!(up.gestures[0].zone, Zone::Left);
-    assert_eq!(up.gestures[0].direction, GestureDirection::Tap);
 }
 
 #[test]
@@ -590,7 +510,7 @@ fn short_edge_swipe_still_emits_directional_gesture() {
         EdgeWidths::all(0.10),
         Vec::new(),
         EngineOptions {
-            tap_min_duration: Duration::from_millis(80),
+            press_hold_duration: Duration::from_millis(600),
             ..EngineOptions::default()
         },
     );
@@ -767,7 +687,7 @@ fn restored_contact_is_passthrough_until_release_even_when_it_is_on_an_edge() {
 
 #[test]
 fn gesture_distance_is_invariant_across_touchpad_coordinate_ranges() {
-    let direction_for = |x_max: i32, start_x: i32, end_x: i32| {
+    let gestures_for = |x_max: i32, start_x: i32, end_x: i32| {
         let mut engine = Engine::new(
             Capabilities {
                 x: AxisRange { min: 0, max: x_max },
@@ -789,12 +709,11 @@ fn gesture_distance_is_invariant_across_touchpad_coordinate_ranges() {
         engine
             .process_frame(&[Event::slot(0), Event::tracking_id(-1)])
             .expect("contact should release")
-            .gestures[0]
-            .direction
+            .gestures
     };
 
-    assert_eq!(direction_for(1000, 10, 25), GestureDirection::Tap);
-    assert_eq!(direction_for(2000, 20, 50), GestureDirection::Tap);
+    assert!(gestures_for(1000, 10, 25).is_empty());
+    assert!(gestures_for(2000, 20, 50).is_empty());
 }
 
 #[test]
@@ -825,113 +744,182 @@ fn gesture_direction_compares_normalized_axis_travel() {
     assert_eq!(released.gestures[0].direction, GestureDirection::Down);
 }
 
-fn double_tap_engine(single_tap_binding: bool) -> Engine {
+fn press_hold_engine(duration_ms: u64) -> Engine {
     Engine::with_options(
         test_caps(),
         EdgeWidths::all(0.10),
         Vec::new(),
         EngineOptions {
-            double_tap_zones: ZoneSet::from_zones([Zone::Left]),
-            single_tap_zones: if single_tap_binding {
-                ZoneSet::from_zones([Zone::Left])
-            } else {
-                ZoneSet::default()
-            },
+            press_hold_enabled: true,
+            press_hold_duration: Duration::from_millis(duration_ms),
+            press_hold_max_movement: 0.04,
+            press_hold_zones: ZoneSet::all_with_corners(),
+            active_zones: ZoneSet::all_with_corners(),
             ..EngineOptions::default()
         },
     )
 }
 
-fn timed_left_tap(
-    engine: &mut Engine,
-    tracking_id: i32,
-    x: i32,
-    y: i32,
-    started_at_ms: u64,
-    released_at_ms: u64,
-) -> (edgepad::core::FrameOutput, edgepad::core::FrameOutput) {
-    let down = engine
+#[test]
+fn press_hold_less_than_600ms_emits_no_action() {
+    let mut engine = press_hold_engine(600);
+    engine
         .process_frame_at(
             &[
                 Event::slot(0),
-                Event::tracking_id(tracking_id),
-                Event::x(x),
-                Event::y(y),
+                Event::tracking_id(100),
+                Event::x(20),
+                Event::y(300),
             ],
-            Duration::from_millis(started_at_ms),
+            Duration::from_millis(1000),
         )
-        .expect("tap down should be valid");
+        .expect("touch down should succeed");
+
+    assert!(engine.advance_time(Duration::from_millis(1599)).gestures.is_empty());
+
     let up = engine
         .process_frame_at(
             &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(released_at_ms),
+            Duration::from_millis(1599),
         )
-        .expect("tap release should be valid");
-    (down, up)
-}
-
-#[test]
-fn double_tap_emits_one_sequence_gesture_after_second_valid_tap() {
-    let mut engine = double_tap_engine(true);
-
-    let (_, first_up) = timed_left_tap(&mut engine, 100, 20, 300, 1000, 1060);
-    assert!(first_up.gestures.is_empty());
-    assert_eq!(engine.next_deadline(), Some(Duration::from_millis(1360)));
-
-    let (_, second_up) = timed_left_tap(&mut engine, 101, 25, 305, 1200, 1260);
-    assert_eq!(second_up.gestures.len(), 1);
-    assert_eq!(second_up.gestures[0].direction, GestureDirection::DoubleTap);
-    assert_eq!(second_up.gestures[0].tracking_id, 101);
+        .expect("release before threshold should succeed");
+    assert!(up.gestures.is_empty());
     assert!(engine.next_deadline().is_none());
 }
 
 #[test]
-fn double_tap_reuses_type_b_slot_coordinates_when_kernel_omits_unchanged_axes() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 102, 20, 300, 1000, 1060);
-
-    let second_down = engine
+fn press_hold_at_exact_threshold_emits_exactly_one_action() {
+    let mut engine = press_hold_engine(600);
+    engine
         .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(103)],
-            Duration::from_millis(1200),
+            &[
+                Event::slot(0),
+                Event::tracking_id(101),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
         )
-        .expect("a Type-B slot may start without repeating unchanged axes");
-    assert!(second_down.gestures.is_empty());
-    assert!(second_down.passthrough.is_empty());
+        .expect("touch down should succeed");
 
-    let second_up = engine
+    assert_eq!(engine.next_deadline(), Some(Duration::from_millis(1600)));
+
+    let confirmed = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(confirmed.gestures.len(), 1);
+    assert_eq!(confirmed.gestures[0].zone, Zone::Left);
+    assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
+    assert_eq!(confirmed.gestures[0].tracking_id, 101);
+    assert!(engine.next_deadline().is_none());
+}
+
+#[test]
+fn press_hold_for_two_seconds_emits_exactly_one_action() {
+    let mut engine = press_hold_engine(600);
+    engine
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(102),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
+        )
+        .expect("touch down should succeed");
+
+    let first = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(first.gestures.len(), 1);
+
+    let second = engine.advance_time(Duration::from_millis(3000));
+    assert!(second.gestures.is_empty());
+
+    let up = engine
         .process_frame_at(
             &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1260),
+            Duration::from_millis(3000),
         )
-        .expect("retained-position contact should release cleanly");
-    assert_eq!(second_up.gestures.len(), 1);
-    assert_eq!(second_up.gestures[0].direction, GestureDirection::DoubleTap);
-    assert_eq!(second_up.gestures[0].tracking_id, 103);
+        .expect("release after long hold should not emit a second action");
+    assert!(up.gestures.is_empty());
 }
 
 #[test]
-fn new_frame_coordinates_override_retained_slot_position_before_ownership() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 104, 20, 300, 1000, 1060);
-
-    let center_down = engine
+fn press_hold_moving_beyond_threshold_cancels_and_emits_no_hold() {
+    let mut engine = press_hold_engine(600);
+    engine
         .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(105), Event::x(500)],
-            Duration::from_millis(1200),
+            &[
+                Event::slot(0),
+                Event::tracking_id(103),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
         )
-        .expect("new X with retained Y should resolve after the full frame");
+        .expect("touch down should succeed");
 
-    assert_eq!(center_down.gestures.len(), 1);
-    assert_eq!(center_down.gestures[0].tracking_id, 104);
-    assert_eq!(center_down.gestures[0].direction, GestureDirection::Tap);
-    assert!(center_down.passthrough.contains(&Event::tracking_id(105)));
-    assert!(center_down.passthrough.contains(&Event::x(500)));
+    // Y range is 0..=700, 4% of 700 = 28. Moving by 35 (> 4%) cancels Press & Hold.
+    engine
+        .process_frame_at(&[Event::slot(0), Event::y(335)], Duration::from_millis(1200))
+        .expect("movement should be processed");
+
+    assert!(engine.next_deadline().is_none());
+    let after = engine.advance_time(Duration::from_millis(1700));
+    assert!(after.gestures.is_empty());
 }
 
 #[test]
-fn overlapping_contacts_cannot_form_a_temporal_double_tap() {
-    let mut engine = double_tap_engine(true);
+fn press_hold_moving_within_threshold_executes_normally() {
+    let mut engine = press_hold_engine(600);
+    engine
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(104),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
+        )
+        .expect("touch down should succeed");
+
+    // Moving by 15 in Y (~2.1% < 4%) remains within permitted threshold.
+    engine
+        .process_frame_at(&[Event::slot(0), Event::y(315)], Duration::from_millis(1200))
+        .expect("small jitter should be processed");
+
+    assert_eq!(engine.next_deadline(), Some(Duration::from_millis(1600)));
+    let confirmed = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(confirmed.gestures.len(), 1);
+    assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
+}
+
+#[test]
+fn two_consecutive_press_holds_emit_two_independent_actions() {
+    let mut engine = press_hold_engine(600);
+
+    // First hold
+    engine
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(105),
+                Event::x(20),
+                Event::y(300),
+            ],
+            Duration::from_millis(1000),
+        )
+        .unwrap();
+    let first = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(first.gestures.len(), 1);
+    assert_eq!(first.gestures[0].tracking_id, 105);
+    engine
+        .process_frame_at(
+            &[Event::slot(0), Event::tracking_id(-1)],
+            Duration::from_millis(1700),
+        )
+        .unwrap();
+
+    // Second hold
     engine
         .process_frame_at(
             &[
@@ -940,169 +928,137 @@ fn overlapping_contacts_cannot_form_a_temporal_double_tap() {
                 Event::x(20),
                 Event::y(300),
             ],
+            Duration::from_millis(2000),
+        )
+        .unwrap();
+    let second = engine.advance_time(Duration::from_millis(2600));
+    assert_eq!(second.gestures.len(), 1);
+    assert_eq!(second.gestures[0].tracking_id, 106);
+    assert_eq!(second.gestures[0].direction, GestureDirection::PressHold);
+}
+
+#[test]
+fn press_hold_works_in_all_edge_and_corner_zones() {
+    let zones = [
+        (Zone::Left, 20, 350),
+        (Zone::Right, 980, 350),
+        (Zone::Top, 500, 20),
+        (Zone::Bottom, 500, 680),
+        (Zone::TopLeft, 20, 20),
+        (Zone::TopRight, 980, 20),
+        (Zone::BottomLeft, 20, 680),
+        (Zone::BottomRight, 980, 680),
+    ];
+
+    for (idx, (zone, x, y)) in zones.into_iter().enumerate() {
+        let mut engine = press_hold_engine(600);
+        let tid = 200 + idx as i32;
+        engine
+            .process_frame_at(
+                &[Event::slot(0), Event::tracking_id(tid), Event::x(x), Event::y(y)],
+                Duration::from_millis(1000),
+            )
+            .unwrap();
+        let confirmed = engine.advance_time(Duration::from_millis(1600));
+        assert_eq!(confirmed.gestures.len(), 1, "expected PressHold for {zone:?}");
+        assert_eq!(confirmed.gestures[0].zone, zone);
+        assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
+    }
+}
+
+#[test]
+fn press_hold_handles_multiple_simultaneous_finger_contacts() {
+    let mut engine = press_hold_engine(600);
+
+    // Slot 0 in Left edge, Slot 1 in Center (passthrough)
+    engine
+        .process_frame_at(
+            &[
+                Event::slot(0),
+                Event::tracking_id(300),
+                Event::x(20),
+                Event::y(350),
+                Event::slot(1),
+                Event::tracking_id(301),
+                Event::x(500),
+                Event::y(350),
+            ],
             Duration::from_millis(1000),
         )
-        .expect("first contact should start");
-    engine
+        .unwrap();
+
+    // Move center finger while edge finger holds
+    let move_center = engine
         .process_frame_at(
-            &[
-                Event::slot(1),
-                Event::tracking_id(107),
-                Event::x(22),
-                Event::y(302),
-            ],
-            Duration::from_millis(1020),
+            &[Event::slot(1), Event::x(550), Event::y(360)],
+            Duration::from_millis(1300),
         )
-        .expect("overlapping contact should start");
+        .unwrap();
+    assert!(!move_center.passthrough.is_empty());
 
-    let first_up = engine
+    let confirmed = engine.advance_time(Duration::from_millis(1600));
+    assert_eq!(confirmed.gestures.len(), 1);
+    assert_eq!(confirmed.gestures[0].zone, Zone::Left);
+    assert_eq!(confirmed.gestures[0].slot, 0);
+    assert_eq!(confirmed.gestures[0].tracking_id, 300);
+}
+
+#[test]
+fn press_hold_respects_disabled_flag_and_custom_duration() {
+    let mut disabled_engine = Engine::with_options(
+        test_caps(),
+        EdgeWidths::all(0.10),
+        Vec::new(),
+        EngineOptions {
+            press_hold_enabled: false,
+            press_hold_duration: Duration::from_millis(300),
+            press_hold_zones: ZoneSet::all_with_corners(),
+            ..EngineOptions::default()
+        },
+    );
+    disabled_engine
         .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1060),
+            &[Event::slot(0), Event::tracking_id(400), Event::x(20), Event::y(300)],
+            Duration::from_millis(1000),
         )
-        .expect("first contact should release");
-    let second_up = engine
+        .unwrap();
+    assert!(disabled_engine.next_deadline().is_none());
+    assert!(disabled_engine.advance_time(Duration::from_millis(2000)).gestures.is_empty());
+
+    let mut custom_engine = press_hold_engine(1200);
+    custom_engine
         .process_frame_at(
-            &[Event::slot(1), Event::tracking_id(-1)],
-            Duration::from_millis(1080),
+            &[Event::slot(0), Event::tracking_id(401), Event::x(20), Event::y(300)],
+            Duration::from_millis(1000),
         )
-        .expect("second contact should release");
-
-    assert_eq!(first_up.gestures.len(), 1);
-    assert_eq!(first_up.gestures[0].direction, GestureDirection::Tap);
-    assert_eq!(second_up.gestures.len(), 1);
-    assert_eq!(second_up.gestures[0].direction, GestureDirection::Tap);
-    assert!(engine.next_deadline().is_none());
+        .unwrap();
+    assert!(custom_engine.advance_time(Duration::from_millis(2199)).gestures.is_empty());
+    let confirmed = custom_engine.advance_time(Duration::from_millis(2200));
+    assert_eq!(confirmed.gestures.len(), 1);
+    assert_eq!(confirmed.gestures[0].direction, GestureDirection::PressHold);
 }
 
 #[test]
-fn single_tap_is_released_exactly_at_double_tap_deadline() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 110, 20, 300, 1000, 1060);
-
-    assert!(engine
-        .advance_time(Duration::from_millis(1359))
-        .gestures
-        .is_empty());
-    let expired = engine.advance_time(Duration::from_millis(1360));
-    assert_eq!(expired.gestures.len(), 1);
-    assert_eq!(expired.gestures[0].direction, GestureDirection::Tap);
-}
-
-#[test]
-fn double_tap_only_binding_drops_expired_single_tap_without_unmatched_action() {
-    let mut engine = double_tap_engine(false);
-    timed_left_tap(&mut engine, 120, 20, 300, 1000, 1060);
-
-    let expired = engine.advance_time(Duration::from_millis(1360));
-    assert!(expired.gestures.is_empty());
-    assert!(engine.next_deadline().is_none());
-}
-
-#[test]
-fn second_tap_just_inside_timeout_finishes_as_double_tap() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 130, 20, 300, 1000, 1060);
-
-    let (_, second_up) = timed_left_tap(&mut engine, 131, 20, 300, 1359, 1419);
-    assert_eq!(second_up.gestures.len(), 1);
-    assert_eq!(second_up.gestures[0].direction, GestureDirection::DoubleTap);
-}
-
-#[test]
-fn spatially_separate_taps_do_not_form_a_double_tap() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 140, 20, 200, 1000, 1060);
-
-    let (second_down, second_up) = timed_left_tap(&mut engine, 141, 20, 260, 1200, 1260);
-    assert_eq!(second_down.gestures.len(), 1);
-    assert_eq!(second_down.gestures[0].direction, GestureDirection::Tap);
-    assert!(second_up.gestures.is_empty());
-
-    let second_expired = engine.advance_time(Duration::from_millis(1560));
-    assert_eq!(second_expired.gestures.len(), 1);
-    assert_eq!(second_expired.gestures[0].tracking_id, 141);
-}
-
-#[test]
-fn movement_during_second_contact_releases_pending_single_immediately() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 150, 20, 300, 1000, 1060);
+fn syn_dropped_cancels_active_press_hold() {
+    let mut engine = press_hold_engine(600);
     engine
         .process_frame_at(
             &[
                 Event::slot(0),
-                Event::tracking_id(151),
+                Event::tracking_id(180),
                 Event::x(20),
                 Event::y(300),
             ],
-            Duration::from_millis(1200),
+            Duration::from_millis(1000),
         )
-        .expect("second contact should start");
-
-    let moved = engine
-        .process_frame_at(&[Event::slot(0), Event::x(80)], Duration::from_millis(1230))
-        .expect("second contact movement should be valid");
-    assert_eq!(moved.gestures.len(), 1);
-    assert_eq!(moved.gestures[0].direction, GestureDirection::Tap);
-    assert!(engine.next_deadline().is_none());
-
-    let released = engine
-        .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1260),
-        )
-        .expect("moved contact should release");
-    assert_eq!(released.gestures[0].direction, GestureDirection::Right);
-}
-
-#[test]
-fn long_stationary_contact_is_not_a_tap() {
-    let mut engine = double_tap_engine(true);
-
-    let (_, released) = timed_left_tap(&mut engine, 160, 20, 300, 1000, 1181);
-    assert!(released.gestures.is_empty());
-    assert!(engine.next_deadline().is_none());
-}
-
-#[test]
-fn second_contact_held_past_tap_max_duration_cannot_complete_double_tap() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 170, 20, 300, 1000, 1060);
-    engine
-        .process_frame_at(
-            &[
-                Event::slot(0),
-                Event::tracking_id(171),
-                Event::x(20),
-                Event::y(300),
-            ],
-            Duration::from_millis(1200),
-        )
-        .expect("second contact should start");
-
-    let expired = engine.advance_time(Duration::from_millis(1380));
-    assert_eq!(expired.gestures.len(), 1);
-    assert_eq!(expired.gestures[0].tracking_id, 170);
-
-    let released = engine
-        .process_frame_at(
-            &[Event::slot(0), Event::tracking_id(-1)],
-            Duration::from_millis(1381),
-        )
-        .expect("long second contact should release");
-    assert!(released.gestures.is_empty());
-}
-
-#[test]
-fn syn_dropped_cancels_pending_tap_sequence() {
-    let mut engine = double_tap_engine(true);
-    timed_left_tap(&mut engine, 180, 20, 300, 1000, 1060);
+        .expect("touch down should succeed");
+    assert!(engine.next_deadline().is_some());
 
     let dropped = engine
         .process_frame_at(&[Event::syn_dropped()], Duration::from_millis(1100))
-        .expect("SYN_DROPPED should reset sequence state");
+        .expect("SYN_DROPPED should reset press-hold state");
     assert!(dropped.resync_required);
     assert!(dropped.gestures.is_empty());
     assert!(engine.next_deadline().is_none());
+    assert!(engine.advance_time(Duration::from_millis(1700)).gestures.is_empty());
 }

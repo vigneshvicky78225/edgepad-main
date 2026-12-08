@@ -25,12 +25,12 @@ from gui.backend.config_manager import (
     VALID_DIRECTIONS,
     VALID_EDGE_ZONES,
     VALID_SWIPE_DIRECTIONS,
-    VALID_TAP_DIRECTIONS,
+    VALID_PRESS_HOLD_DIRECTIONS,
     VALID_ZONES,
     ConfigManager,
-    default_corner_tap_actions,
+    default_corner_press_hold_actions,
     default_preset_config,
-    default_tap_actions,
+    default_press_hold_actions,
     detect_workspace_support,
     get_default_workspace_command,
 )
@@ -47,6 +47,7 @@ from gui.backend.key_definitions import (
     search_keys,
 )
 from gui.backend.service_manager import ServiceManager
+from gui.backend.shortcut_recorder import ShortcutRecorder
 
 
 class EdgepadController(QObject):
@@ -60,8 +61,7 @@ class EdgepadController(QObject):
     selectedDeviceChanged = Signal(str)
     selectedDeviceDetailsChanged = Signal()
     gestureRulesChanged = Signal()
-    tapRulesChanged = Signal()
-    cornerTapRulesChanged = Signal()
+    pressHoldRulesChanged = Signal()
     cornerHitboxChanged = Signal(float)
     shortcutRecordingStateChanged = Signal()
     swipeRulesChanged = Signal()
@@ -112,8 +112,8 @@ class EdgepadController(QObject):
             "min_travel": 232,
             "max_drift": 116,
             "cooldown_ms": 250,
-            "tap_max_duration_ms": 200,
-            "tap_max_movement": 116,
+            "press_hold_duration_ms": 600,
+            "press_hold_max_movement": 116,
         }
         self._last_gesture: dict[str, Any] = {}
         self._touch_position: dict[str, Any] = {"active": False, "x": 0.5, "y": 0.5, "slot": 0, "zone": ""}
@@ -150,6 +150,9 @@ class EdgepadController(QObject):
         self._is_recording = False
         self._ignoring_initial_key = False
         self._prev_test_mode = False
+        self.shortcut_recorder = ShortcutRecorder(self)
+        self.shortcut_recorder.stateChanged.connect(self._on_recorder_state_changed)
+        self.shortcut_recorder.shortcutConfirmed.connect(self._on_recorder_confirmed)
 
         self._recording_timer = QTimer(self)
         self._recording_timer.setSingleShot(True)
@@ -201,8 +204,8 @@ class EdgepadController(QObject):
             "min_travel": int(self._gesture_settings.get("swipe_min_distance", 0.08) * 2905.0),
             "max_drift": int(self._gesture_settings.get("swipe_max_drift", 0.04) * 2905.0),
             "cooldown_ms": int(self._gesture_settings.get("cooldown_ms", 250)),
-            "tap_max_duration_ms": int(self._gesture_settings.get("tap_max_duration_ms", 200)),
-            "tap_max_movement": int(self._gesture_settings.get("tap_max_movement", 0.04) * 2905.0),
+            "press_hold_duration_ms": int(self._gesture_settings.get("press_hold_duration_ms", 600)),
+            "press_hold_max_movement": int(self._gesture_settings.get("press_hold_max_movement", 0.04) * 2905.0),
         }
 
         encoder = cfg.get("encoder", {})
@@ -214,8 +217,7 @@ class EdgepadController(QObject):
         self._has_unsaved_changes = False
         self.selectedDeviceChanged.emit(self._selected_device)
         self.gestureRulesChanged.emit()
-        self.tapRulesChanged.emit()
-        self.cornerTapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
         self.cornerHitboxChanged.emit(self._corner_hitbox)
         self.swipeRulesChanged.emit()
         self.sliderRulesChanged.emit()
@@ -321,62 +323,104 @@ class EdgepadController(QObject):
     def gestureRules(self) -> list[dict[str, Any]]:
         return self._gesture_rules
 
-    @Property(list, notify=tapRulesChanged)
-    def tapRules(self) -> list[dict[str, Any]]:
+    @Property(bool, notify=gestureSettingsChanged)
+    def pressHoldEnabled(self) -> bool:
+        return bool(self._gesture_settings.get("press_hold_enabled", True))
+
+    @Property(int, notify=gestureSettingsChanged)
+    def pressHoldDurationMs(self) -> int:
+        return int(self._gesture_settings.get("press_hold_duration_ms", 600))
+
+    @Property(float, notify=gestureSettingsChanged)
+    def pressHoldMaxMovement(self) -> float:
+        return float(self._gesture_settings.get("press_hold_max_movement", 0.04))
+
+    @Property(list, notify=pressHoldRulesChanged)
+    def pressHoldRules(self) -> list[dict[str, Any]]:
         return [
             dict(g, originalIndex=idx)
             for idx, g in enumerate(self._gesture_rules)
-            if g.get("direction") in ("tap", "double-tap")
+            if g.get("direction") == "press-hold"
         ]
 
-    @Property("QVariantMap", notify=cornerTapRulesChanged)
-    def cornerTapRules(self) -> dict[str, Any]:
-        """Returns the dictionary of the 4 corner double-tap configuration rules."""
-        result: dict[str, Any] = {}
-        corners = [
-            ("top-left", "Top-Left Corner"),
-            ("top-right", "Top-Right Corner"),
-            ("bottom-left", "Bottom-Left Corner"),
-            ("bottom-right", "Bottom-Right Corner"),
+    @Property("QVariantMap", notify=pressHoldRulesChanged)
+    def pressHoldZoneRules(self) -> dict[str, Any]:
+        """Returns a dictionary of Press & Hold rules keyed by all 8 edge and corner zones."""
+        zones = [
+            ("left", "Left Edge", False),
+            ("right", "Right Edge", False),
+            ("top", "Top Edge", False),
+            ("bottom", "Bottom Edge", False),
+            ("top-left", "Top-Left Corner", True),
+            ("top-right", "Top-Right Corner", True),
+            ("bottom-left", "Bottom-Left Corner", True),
+            ("bottom-right", "Bottom-Right Corner", True),
         ]
-        for corner_id, default_name in corners:
+        result: dict[str, Any] = {}
+        for zone_id, default_label, is_corner in zones:
             matching = None
             for idx, g in enumerate(self._gesture_rules):
                 edge = str(g.get("edge") or g.get("zone") or "").lower()
-                if edge == corner_id and g.get("direction") == "double-tap":
+                if edge == zone_id and g.get("direction") == "press-hold":
                     matching = (idx, g)
                     break
 
             if matching is not None:
                 idx, rule = matching
-                keys = list(rule.get("keys") or rule.get("action", {}).get("keys", []))
-                display = format_shortcut(keys) if keys else "None"
-                result[corner_id] = {
-                    "zone": corner_id,
-                    "direction": "double-tap",
-                    "name": rule.get("name") or default_name,
+                action = rule.get("action", {})
+                act_type = str(action.get("type", "log")).lower()
+                keys = list(rule.get("keys") or action.get("keys", []))
+                if act_type == "shortcut" or keys:
+                    summary = format_shortcut(keys) if keys else "None"
+                elif act_type == "key":
+                    summary = self.friendlyKeyName(str(action.get("key", ""))) or str(action.get("key", ""))
+                elif act_type == "media":
+                    summary = MEDIA_ACTION_LABELS.get(str(action.get("media_action", "play_pause")), "Media")
+                elif act_type == "workspace":
+                    ws = str(action.get("workspace_action", "next"))
+                    summary = "Next Workspace" if ws == "next" else "Previous Workspace"
+                elif act_type == "command":
+                    argv = action.get("argv", [])
+                    summary = " ".join(str(a) for a in argv) if argv else "Command"
+                else:
+                    summary = "Log Event"
+
+                result[zone_id] = {
+                    "zone": zone_id,
+                    "label": default_label,
+                    "isCorner": is_corner,
+                    "direction": "press-hold",
+                    "name": rule.get("name") or default_label,
                     "enabled": bool(rule.get("enabled", True)),
+                    "configured": True,
+                    "action": action,
+                    "actionType": act_type,
+                    "actionSummary": summary,
                     "keys": keys,
-                    "shortcutDisplay": display,
-                    "configured": len(keys) > 0,
+                    "shortcutDisplay": format_shortcut(keys) if keys else summary,
                     "originalIndex": idx,
                 }
             else:
-                result[corner_id] = {
-                    "zone": corner_id,
-                    "direction": "double-tap",
-                    "name": default_name,
+                result[zone_id] = {
+                    "zone": zone_id,
+                    "label": default_label,
+                    "isCorner": is_corner,
+                    "direction": "press-hold",
+                    "name": default_label,
                     "enabled": False,
-                    "keys": [],
-                    "shortcutDisplay": "None",
                     "configured": False,
+                    "action": {"type": "none"},
+                    "actionType": "none",
+                    "actionSummary": "Unassigned",
+                    "keys": [],
+                    "shortcutDisplay": "Unset",
                     "originalIndex": -1,
                 }
         return result
 
     @Property(float, notify=cornerHitboxChanged)
     def cornerHitbox(self) -> float:
-        """Returns the configured corner double-tap hitbox ratio (0.05 to 0.35)."""
+        """Returns the configured corner Press & Hold hitbox ratio (0.05 to 0.35)."""
         return self._corner_hitbox
 
     @Property(str, notify=shortcutRecordingStateChanged)
@@ -395,12 +439,44 @@ class EdgepadController(QObject):
     def recordedKeys(self) -> list[str]:
         return self._recording_keys
 
+    @Property(str, notify=shortcutRecordingStateChanged)
+    def recorderState(self) -> str:
+        return self.shortcut_recorder.state
+
+    @Property(str, notify=shortcutRecordingStateChanged)
+    def recorderBackend(self) -> str:
+        return self.shortcut_recorder.capture_backend
+
+    @Property(bool, notify=shortcutRecordingStateChanged)
+    def recorderSuppressionActive(self) -> bool:
+        return self.shortcut_recorder.suppression_active
+
+    @Property(str, notify=shortcutRecordingStateChanged)
+    def recorderSessionType(self) -> str:
+        return self.shortcut_recorder.session_type
+
+    @Property(str, notify=shortcutRecordingStateChanged)
+    def recorderWarning(self) -> str:
+        return self.shortcut_recorder.warning_message
+
+    @Property(str, notify=shortcutRecordingStateChanged)
+    def recorderError(self) -> str:
+        return self.shortcut_recorder.error_message
+
+    @Property("QVariantMap", notify=shortcutRecordingStateChanged)
+    def recordedShortcut(self) -> dict[str, Any]:
+        return self.shortcut_recorder.current_shortcut
+
+    @Property(str, notify=shortcutRecordingStateChanged)
+    def recordedDuplicateZone(self) -> str:
+        return self.checkDuplicateShortcut(self._recording_corner, self._recording_keys)
+
     @Property(list, notify=swipeRulesChanged)
     def swipeRules(self) -> list[dict[str, Any]]:
         return [
             dict(g, originalIndex=idx)
             for idx, g in enumerate(self._gesture_rules)
-            if g.get("direction") not in ("tap", "double-tap")
+            if g.get("direction") != "press-hold"
         ]
 
     @Property(dict, notify=workspaceSupportChanged)
@@ -431,8 +507,8 @@ class EdgepadController(QObject):
             "min_travel": int(self._gesture_settings.get("swipe_min_distance", 0.08) * 2905.0),
             "max_drift": int(self._gesture_settings.get("swipe_max_drift", 0.04) * 2905.0),
             "cooldown_ms": int(self._gesture_settings.get("cooldown_ms", 250)),
-            "tap_max_duration_ms": int(self._gesture_settings.get("tap_max_duration_ms", 200)),
-            "tap_max_movement": int(self._gesture_settings.get("tap_max_movement", 0.04) * 2905.0),
+            "press_hold_duration_ms": int(self._gesture_settings.get("press_hold_duration_ms", 600)),
+            "press_hold_max_movement": int(self._gesture_settings.get("press_hold_max_movement", 0.04) * 2905.0),
         }
 
     @Property(dict, notify=lastGestureChanged)
@@ -619,7 +695,7 @@ class EdgepadController(QObject):
         self._has_unsaved_changes = True
         self.masterEnabledChanged.emit(enabled)
         self.gestureRulesChanged.emit()
-        self.tapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
         self.swipeRulesChanged.emit()
         self.sliderRulesChanged.emit()
         self.hasUnsavedChangesChanged.emit(True)
@@ -661,19 +737,15 @@ class EdgepadController(QObject):
             "gesture": copy.deepcopy(self._gesture_settings),
             "edge_width": self._hitbox_settings.get("edge_width", 0.12),
             "corner_hitbox": self._hitbox_settings.get("corner_width", 0.15),
+            "press_hold_enabled": self._gesture_settings.get("press_hold_enabled", True),
+            "press_hold_duration_ms": self._gesture_settings.get("press_hold_duration_ms", 600),
+            "press_hold_max_movement": self._gesture_settings.get("press_hold_max_movement", 0.04),
             "swipe_min_distance": self._gesture_settings.get("swipe_min_distance", 0.08),
             "swipe_max_drift": self._gesture_settings.get("swipe_max_drift", 0.04),
-            "tap_max_movement": self._gesture_settings.get("tap_max_movement", 0.04),
-            "tap_min_duration_ms": self._gesture_settings.get("tap_min_duration_ms", 40),
-            "tap_max_duration_ms": self._gesture_settings.get("tap_max_duration_ms", 200),
-            "double_tap_timeout_ms": self._gesture_settings.get("double_tap_timeout_ms", 300),
-            "double_tap_max_distance": self._gesture_settings.get("double_tap_max_distance", 0.08),
             "engine": {
                 "min_travel": int(self._gesture_settings.get("swipe_min_distance", 0.08) * 2905.0),
                 "max_drift": int(self._gesture_settings.get("swipe_max_drift", 0.04) * 2905.0),
                 "cooldown_ms": self._gesture_settings.get("cooldown_ms", 250),
-                "tap_max_duration_ms": self._gesture_settings.get("tap_max_duration_ms", 200),
-                "tap_max_movement": int(self._gesture_settings.get("tap_max_movement", 0.04) * 2905.0),
             },
             "encoder": {
                 "enabled": self._encoder_enabled,
@@ -715,7 +787,7 @@ class EdgepadController(QObject):
         self._gesture_rules = copy.deepcopy(preset["gestures"])
         self._has_unsaved_changes = True
         self.gestureRulesChanged.emit()
-        self.tapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
         self.swipeRulesChanged.emit()
         self.hasUnsavedChangesChanged.emit(True)
         self._set_message("Default 4-key preset applied (Save to activate)")
@@ -730,7 +802,7 @@ class EdgepadController(QObject):
         self._gesture_rules.append(rule_copy)
         self._has_unsaved_changes = True
         self.gestureRulesChanged.emit()
-        self.tapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
         self.swipeRulesChanged.emit()
         self.hasUnsavedChangesChanged.emit(True)
 
@@ -740,7 +812,7 @@ class EdgepadController(QObject):
             self._gesture_rules[index] = dict(rule)
             self._has_unsaved_changes = True
             self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
+            self.pressHoldRulesChanged.emit()
             self.swipeRulesChanged.emit()
             self.hasUnsavedChangesChanged.emit(True)
 
@@ -750,7 +822,7 @@ class EdgepadController(QObject):
             self._gesture_rules.pop(index)
             self._has_unsaved_changes = True
             self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
+            self.pressHoldRulesChanged.emit()
             self.swipeRulesChanged.emit()
             self.hasUnsavedChangesChanged.emit(True)
 
@@ -762,7 +834,7 @@ class EdgepadController(QObject):
             self._gesture_rules.insert(index + 1, dupe)
             self._has_unsaved_changes = True
             self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
+            self.pressHoldRulesChanged.emit()
             self.swipeRulesChanged.emit()
             self.hasUnsavedChangesChanged.emit(True)
 
@@ -772,113 +844,106 @@ class EdgepadController(QObject):
             self._gesture_rules[index]["enabled"] = enabled
             self._has_unsaved_changes = True
             self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
+            self.pressHoldRulesChanged.emit()
             self.swipeRulesChanged.emit()
             self.hasUnsavedChangesChanged.emit(True)
 
-    # --- Slots: Dedicated Tap Actions Management ---
+    # --- Slots: Press & Hold Management ---
 
-    @Slot("QVariantMap")
-    def addTapRule(self, rule: dict[str, Any]) -> None:
-        """Adds a tap or double-tap action rule."""
+    @Slot(bool)
+    def setPressHoldEnabled(self, enabled: bool) -> None:
+        self._gesture_settings["press_hold_enabled"] = bool(enabled)
+        self._has_unsaved_changes = True
+        self.gestureSettingsChanged.emit()
+        self.edgeSettingsChanged.emit()
+        self.hasUnsavedChangesChanged.emit(True)
+
+    @Slot(int)
+    def setPressHoldDurationMs(self, duration_ms: int) -> None:
+        clamped = max(300, min(1500, int(duration_ms)))
+        self._gesture_settings["press_hold_duration_ms"] = clamped
+        self._has_unsaved_changes = True
+        self.gestureSettingsChanged.emit()
+        self.edgeSettingsChanged.emit()
+        self.hasUnsavedChangesChanged.emit(True)
+
+    @Slot(float)
+    def setPressHoldMaxMovement(self, max_movement: float) -> None:
+        clamped = max(0.005, min(0.30, round(float(max_movement), 4)))
+        self._gesture_settings["press_hold_max_movement"] = clamped
+        self._has_unsaved_changes = True
+        self.gestureSettingsChanged.emit()
+        self.edgeSettingsChanged.emit()
+        self.hasUnsavedChangesChanged.emit(True)
+
+    @Slot(str, "QVariantMap")
+    def setPressHoldZoneRule(self, zone_id: str, rule: dict[str, Any]) -> None:
+        """Sets or updates the Press & Hold action for a specific edge or corner zone."""
+        zone = zone_id.strip().lower()
+        if zone not in VALID_ZONES:
+            self._set_error(f"Invalid zone '{zone}'")
+            return
+
         rule_copy = dict(rule)
+        rule_copy["edge"] = zone
+        rule_copy["direction"] = "press-hold"
         if "enabled" not in rule_copy:
             rule_copy["enabled"] = True
-        self._gesture_rules.append(rule_copy)
+        if not rule_copy.get("name"):
+            rule_copy["name"] = f"{zone.replace('-', ' ').title()} Press & Hold"
+
+        existing_idx = None
+        for idx, g in enumerate(self._gesture_rules):
+            edge = str(g.get("edge") or g.get("zone") or "").lower()
+            if edge == zone and g.get("direction") == "press-hold":
+                existing_idx = idx
+                break
+
+        if existing_idx is not None:
+            self._gesture_rules[existing_idx] = rule_copy
+        else:
+            self._gesture_rules.append(rule_copy)
+
         self._has_unsaved_changes = True
         self.gestureRulesChanged.emit()
-        self.tapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
         self.swipeRulesChanged.emit()
         self.hasUnsavedChangesChanged.emit(True)
-        self._set_message(f"Added tap action '{rule_copy.get('name', 'New Tap Action')}' (Save Changes to activate)")
+        self._set_message(f"Updated Press & Hold action for {zone} (Save Changes to activate)")
 
-    def _resolve_tap_index(self, index: int) -> int:
-        """Resolves index to the index within _gesture_rules, whether passed as global or tap-filtered index."""
-        if 0 <= index < len(self._gesture_rules) and self._gesture_rules[index].get("direction") in ("tap", "double-tap"):
-            return index
-        taps = self.tapRules
-        if 0 <= index < len(taps):
-            return int(taps[index]["originalIndex"])
-        return -1
-
-    @Slot(int, "QVariantMap")
-    def updateTapRule(self, index: int, rule: dict[str, Any]) -> None:
-        """Updates the tap rule at the specified underlying gesture index."""
-        idx = self._resolve_tap_index(index)
-        if 0 <= idx < len(self._gesture_rules):
-            self._gesture_rules[idx] = dict(rule)
-            self._has_unsaved_changes = True
-            self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
-            self.swipeRulesChanged.emit()
-            self.hasUnsavedChangesChanged.emit(True)
-            self._set_message(f"Updated tap action '{rule.get('name', 'Tap Action')}' (Save Changes to activate)")
-
-    @Slot(int)
-    def removeTapRule(self, index: int) -> None:
-        """Removes the tap rule at the specified underlying gesture index."""
-        idx = self._resolve_tap_index(index)
-        if 0 <= idx < len(self._gesture_rules):
-            popped = self._gesture_rules.pop(idx)
-            self._has_unsaved_changes = True
-            self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
-            self.swipeRulesChanged.emit()
-            self.hasUnsavedChangesChanged.emit(True)
-            self._set_message(f"Removed tap action '{popped.get('name', 'Tap Action')}' (Save Changes to activate)")
-
-    @Slot(int, bool)
-    def toggleTapRule(self, index: int, enabled: bool) -> None:
-        """Toggles the enabled status of a tap rule."""
-        idx = self._resolve_tap_index(index)
-        if 0 <= idx < len(self._gesture_rules):
-            self._gesture_rules[idx]["enabled"] = enabled
-            self._has_unsaved_changes = True
-            self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
-            self.swipeRulesChanged.emit()
-            self.hasUnsavedChangesChanged.emit(True)
-
-    @Slot(int)
-    def duplicateTapRule(self, index: int) -> None:
-        """Duplicates a tap rule."""
-        idx = self._resolve_tap_index(index)
-        if 0 <= idx < len(self._gesture_rules):
-            dupe = copy.deepcopy(self._gesture_rules[idx])
-            dupe["name"] = f"{dupe.get('name', 'Tap Action')} (Copy)"
-            self._gesture_rules.insert(idx + 1, dupe)
-            self._has_unsaved_changes = True
-            self.gestureRulesChanged.emit()
-            self.tapRulesChanged.emit()
-            self.swipeRulesChanged.emit()
-            self.hasUnsavedChangesChanged.emit(True)
-            self._set_message("Tap action duplicated (Save Changes to activate)")
-
-    @Slot()
-    def resetTapActionsToDefaults(self) -> None:
-        """Restores the recommended default tap actions for Left, Right, and Top zones."""
-        swipes = [g for g in self._gesture_rules if g.get("direction") not in ("tap", "double-tap")]
-        taps = default_tap_actions()
-        self._gesture_rules = swipes + taps
+    @Slot(str)
+    def clearPressHoldZoneRule(self, zone_id: str) -> None:
+        """Removes the Press & Hold action for a specific edge or corner zone."""
+        zone = zone_id.strip().lower()
+        self._gesture_rules = [
+            g for g in self._gesture_rules
+            if not (str(g.get("edge") or g.get("zone") or "").lower() == zone and g.get("direction") == "press-hold")
+        ]
         self._has_unsaved_changes = True
         self.gestureRulesChanged.emit()
-        self.tapRulesChanged.emit()
-        self.cornerTapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
         self.swipeRulesChanged.emit()
         self.hasUnsavedChangesChanged.emit(True)
-        self._set_message("Default tap actions restored (Save Changes to activate)")
+        self._set_message(f"Cleared Press & Hold action for {zone} (Save Changes to activate)")
 
-    # --- Slots: Dedicated Corner Double-Tap Actions Management ---
-
-    @Slot(str, result="QVariantMap")
-    def getCornerRule(self, corner_zone: str) -> dict[str, Any]:
-        rules = self.cornerTapRules
-        return rules.get(corner_zone.lower(), {})
+    @Slot(str, bool)
+    def togglePressHoldZoneRule(self, zone_id: str, enabled: bool) -> None:
+        """Toggles enabled state of a Press & Hold zone rule."""
+        zone = zone_id.strip().lower()
+        for g in self._gesture_rules:
+            edge = str(g.get("edge") or g.get("zone") or "").lower()
+            if edge == zone and g.get("direction") == "press-hold":
+                g["enabled"] = bool(enabled)
+                break
+        self._has_unsaved_changes = True
+        self.gestureRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
+        self.hasUnsavedChangesChanged.emit(True)
 
     @Slot(str, "QVariantList")
     @Slot(str, "QVariantList", str)
     def setCornerShortcut(self, corner_zone: str, keys: list[str], name: str = "") -> None:
-        """Sets or updates the double-tap shortcut for a specific touchpad corner."""
+        """Sets or updates the Press & Hold shortcut for a specific touchpad corner."""
         zone = corner_zone.strip().lower()
         if zone not in VALID_CORNER_ZONES:
             self._set_error(f"Invalid corner zone '{zone}'")
@@ -895,91 +960,36 @@ class EdgepadController(QObject):
             "bottom-left": "Bottom-Left Corner",
             "bottom-right": "Bottom-Right Corner",
         }
-        rule_name = name.strip() or f"{corner_labels.get(zone, zone.capitalize())} Double Tap"
-
-        existing_idx = None
-        for idx, g in enumerate(self._gesture_rules):
-            edge = str(g.get("edge") or g.get("zone") or "").lower()
-            if edge == zone and g.get("direction") == "double-tap":
-                existing_idx = idx
-                break
-
-        rule_data = {
+        rule_name = name.strip() or f"{corner_labels.get(zone, zone.capitalize())} Press & Hold"
+        self.setPressHoldZoneRule(zone, {
             "name": rule_name,
             "enabled": True,
             "edge": zone,
-            "direction": "double-tap",
+            "direction": "press-hold",
             "keys": normalized_keys,
             "action": {"type": "shortcut", "keys": normalized_keys},
-        }
-
-        if existing_idx is not None:
-            self._gesture_rules[existing_idx] = rule_data
-        else:
-            self._gesture_rules.append(rule_data)
-
-        self._has_unsaved_changes = True
-        self.gestureRulesChanged.emit()
-        self.cornerTapRulesChanged.emit()
-        self.tapRulesChanged.emit()
-        self.hasUnsavedChangesChanged.emit(True)
-        display = format_shortcut(normalized_keys)
-        self._set_message(f"Assigned '{display}' to {corner_labels.get(zone, zone)} (Save Changes to activate)")
-
-    @Slot(str)
-    def clearCornerShortcut(self, corner_zone: str) -> None:
-        """Clears/removes the shortcut for a corner zone."""
-        zone = corner_zone.strip().lower()
-        self._gesture_rules = [
-            g for g in self._gesture_rules
-            if not (str(g.get("edge") or g.get("zone") or "").lower() == zone and g.get("direction") == "double-tap")
-        ]
-        self._has_unsaved_changes = True
-        self.gestureRulesChanged.emit()
-        self.cornerTapRulesChanged.emit()
-        self.tapRulesChanged.emit()
-        self.hasUnsavedChangesChanged.emit(True)
-        self._set_message(f"Cleared shortcut for {zone} (Save Changes to activate)")
-
-    @Slot(str, bool)
-    def toggleCornerRule(self, corner_zone: str, enabled: bool) -> None:
-        """Toggles enabled state of a corner double-tap rule."""
-        zone = corner_zone.strip().lower()
-        for g in self._gesture_rules:
-            edge = str(g.get("edge") or g.get("zone") or "").lower()
-            if edge == zone and g.get("direction") == "double-tap":
-                g["enabled"] = enabled
-                break
-        self._has_unsaved_changes = True
-        self.gestureRulesChanged.emit()
-        self.cornerTapRulesChanged.emit()
-        self.tapRulesChanged.emit()
-        self.hasUnsavedChangesChanged.emit(True)
+        })
 
     @Slot()
-    def resetCornerRulesToDefaults(self) -> None:
-        """Restores default corner double-tap actions."""
-        non_corners = [
-            g for g in self._gesture_rules
-            if not (str(g.get("edge") or g.get("zone") or "").lower() in VALID_CORNER_ZONES and g.get("direction") == "double-tap")
-        ]
-        defaults = default_corner_tap_actions()
-        self._gesture_rules = non_corners + defaults
-        self._corner_hitbox = 0.15
-        self._hitbox_settings["corner_width"] = 0.15
-        self._hitbox_settings["corner_height"] = 0.15
-        self.hitboxSettingsChanged.emit()
+    def resetPressHoldToDefaults(self) -> None:
+        """Restores default Press & Hold settings and zone actions."""
+        swipes = [g for g in self._gesture_rules if g.get("direction") != "press-hold"]
+        self._gesture_rules = swipes + default_press_hold_actions() + default_corner_press_hold_actions()
+        self._gesture_settings["press_hold_enabled"] = True
+        self._gesture_settings["press_hold_duration_ms"] = 600
+        self._gesture_settings["press_hold_max_movement"] = 0.04
         self._has_unsaved_changes = True
+        self.gestureSettingsChanged.emit()
+        self.edgeSettingsChanged.emit()
         self.gestureRulesChanged.emit()
-        self.cornerTapRulesChanged.emit()
-        self.cornerHitboxChanged.emit(self._corner_hitbox)
-        self.tapRulesChanged.emit()
+        self.pressHoldRulesChanged.emit()
+        self.swipeRulesChanged.emit()
         self.hasUnsavedChangesChanged.emit(True)
-        self._set_message("Default corner double-tap actions restored (Save Changes to activate)")
+        self._set_message("Default Press & Hold settings and actions restored (Save Changes to activate)")
 
     @Slot(float)
     def setCornerHitbox(self, val: float) -> None:
-        """Updates the corner double-tap hitbox size (clamped 0.05 to 0.35)."""
+        """Updates the corner Press & Hold hitbox size (clamped 0.05 to 0.35)."""
         clamped = max(0.05, min(0.35, round(float(val), 2)))
         if abs(self._corner_hitbox - clamped) > 0.001:
             self._corner_hitbox = clamped
@@ -1090,6 +1100,88 @@ class EdgepadController(QObject):
         self._recording_keys = []
         self._recording_display = "Press key combination..."
         self.shortcutRecordingStateChanged.emit()
+
+    # --- Slots: Live Native Shortcut Recorder ---
+
+    def _on_recorder_state_changed(self) -> None:
+        sc = self.shortcut_recorder.current_shortcut
+        self._recording_keys = list(sc.get("keys", []))
+        self._recording_display = sc.get("display") or (
+            "Press your desired shortcut..." if self.shortcut_recorder.is_active else "None"
+        )
+        self._is_recording = self.shortcut_recorder.is_active
+        self.shortcutRecordingStateChanged.emit()
+        self.recordingActiveChanged.emit(self._is_recording)
+
+    def _on_recorder_confirmed(self, shortcut: dict[str, Any]) -> None:
+        keys = list(shortcut.get("keys", []))
+        display = str(shortcut.get("display", ""))
+        self._recording_keys = keys
+        self._recording_display = display
+        self._is_recording = False
+        self.shortcutRecordingStateChanged.emit()
+        self.recordingActiveChanged.emit(False)
+
+    @Slot(str)
+    def startLiveShortcutRecording(self, target_zone: str = "") -> None:
+        """Starts native Linux keyboard shortcut recording with system event suppression."""
+        self._recording_corner = target_zone.strip().lower()
+        self._recording_keys = []
+        self._recording_display = "Initializing keyboard capture..."
+        self._is_recording = True
+        self.shortcut_recorder.start_recording()
+        self.shortcutRecordingStateChanged.emit()
+        self.recordingActiveChanged.emit(True)
+
+    @Slot(result="QVariantMap")
+    def stopLiveShortcutRecording(self) -> dict[str, Any]:
+        """Stops recording, releases grabs, and returns the captured shortcut."""
+        res = self.shortcut_recorder.stop_recording()
+        return res or {"modifiers": [], "key": "", "keys": [], "display": "", "valid": False}
+
+    @Slot()
+    def cancelLiveShortcutRecording(self) -> None:
+        """Cancels live recording, releases grabs, and discards transient keys."""
+        self.shortcut_recorder.cancel_recording()
+        self._recording_keys = []
+        self._recording_display = "None"
+        self._is_recording = False
+        self.shortcutRecordingStateChanged.emit()
+        self.recordingActiveChanged.emit(False)
+
+    @Slot()
+    def resetLiveShortcutRecorder(self) -> None:
+        """Resets live recorder back to IDLE."""
+        self.shortcut_recorder.reset_to_idle()
+        self._recording_keys = []
+        self._recording_display = "None"
+        self._is_recording = False
+        self.shortcutRecordingStateChanged.emit()
+
+    @Slot(int, int, bool, result="QVariantMap")
+    def processFallbackKey(self, qt_key: int, qt_modifiers: int, is_auto_repeat: bool = False) -> dict[str, Any]:
+        """Forwards a Qt key event when running in focused fallback mode."""
+        return self.shortcut_recorder.handle_qt_key_event(qt_key, qt_modifiers, is_auto_repeat)
+
+    @Slot(str, "QVariantList", result=str)
+    def checkDuplicateShortcut(self, target_zone: str, keys: list[str]) -> str:
+        """Returns the zone name if another Press & Hold zone already uses this shortcut."""
+        normalized = normalize_shortcut_keys([str(k) for k in keys])
+        if not normalized:
+            return ""
+        target = target_zone.strip().lower()
+        for g in self._gesture_rules:
+            if not g.get("enabled", True) or g.get("direction") != "press-hold":
+                continue
+            edge = str(g.get("edge") or g.get("zone") or "").lower()
+            if edge == target:
+                continue
+            existing_keys = normalize_shortcut_keys(
+                [str(k) for k in (g.get("keys") or g.get("action", {}).get("keys", []))]
+            )
+            if existing_keys and existing_keys == normalized:
+                return edge
+        return ""
 
     @Slot("QVariantList")
     def setRecordedShortcut(self, keys: list[str]) -> None:
@@ -1237,10 +1329,10 @@ class EdgepadController(QObject):
             ex_edge = str(existing.get("edge", "")).lower()
             ex_dir = str(existing.get("direction", "")).lower()
             if ex_edge == edge and ex_dir == direction:
-                dir_label = "Single Tap" if direction == "tap" else ("Double Tap" if direction == "double-tap" else f"Swipe {direction.capitalize()}")
+                dir_label = "Press & Hold" if direction == "press-hold" else f"Swipe {direction.capitalize()}"
                 return {"valid": False, "error": f"Conflicting gesture already enabled on {edge.capitalize()} edge ({dir_label})"}
 
-        # Slider conflict check: swipes conflict, taps are allowed
+        # Slider conflict check: swipes conflict, press-hold is allowed
         enabled_slider_zones = {
             str(s.get("zone") or s.get("edge") or "").lower()
             for s in self._slider_rules
@@ -1310,7 +1402,7 @@ class EdgepadController(QObject):
         if isinstance(rule_or_edge, dict):
             rule = rule_or_edge
             edge = str(rule.get("edge", "top")).lower()
-            direction = str(rule.get("direction", "tap")).lower()
+            direction = str(rule.get("direction", "press-hold")).lower()
             action = rule.get("action", {})
             name = rule.get("name") or f"{edge.capitalize()} {direction}"
         else:
@@ -1469,27 +1561,23 @@ class EdgepadController(QObject):
         self.hasUnsavedChangesChanged.emit(True)
         self._set_message("Hitbox calibration restored to defaults (unsaved)")
 
-    @Slot(float, float, float, int, int, int, float, int)
+    @Slot(bool, int, float, float, float, int)
     def updateGestureSettings(
         self,
+        press_hold_enabled: bool,
+        press_hold_duration_ms: int,
+        press_hold_max_movement: float,
         swipe_min_dist: float,
         swipe_max_drift: float,
-        tap_max_mov: float,
-        tap_min_dur: int,
-        tap_max_dur: int,
-        dbl_tap_timeout: int,
-        dbl_tap_max_dist: float,
         cooldown_ms: int,
     ) -> None:
         """Updates only gesture recognition thresholds without altering hitbox detection geometry."""
         self._gesture_settings = {
+            "press_hold_enabled": bool(press_hold_enabled),
+            "press_hold_duration_ms": max(300, min(1500, int(press_hold_duration_ms))),
+            "press_hold_max_movement": max(0.005, min(0.30, float(press_hold_max_movement))),
             "swipe_min_distance": swipe_min_dist,
             "swipe_max_drift": swipe_max_drift,
-            "tap_max_movement": tap_max_mov,
-            "tap_min_duration_ms": tap_min_dur,
-            "tap_max_duration_ms": tap_max_dur,
-            "double_tap_timeout_ms": dbl_tap_timeout,
-            "double_tap_max_distance": dbl_tap_max_dist,
             "cooldown_ms": cooldown_ms,
         }
         self._has_unsaved_changes = True
@@ -1520,8 +1608,8 @@ class EdgepadController(QObject):
         min_travel: int,
         max_drift: int,
         cooldown_ms: int,
-        tap_duration: int,
-        tap_movement: int,
+        press_hold_duration_ms: int,
+        press_hold_movement: int,
     ) -> None:
         # Legacy compatibility slot
         self._hitbox_settings["edge_width"] = edge_width
@@ -1533,16 +1621,16 @@ class EdgepadController(QObject):
         self._gesture_settings["swipe_min_distance"] = min_travel / 2905.0 if min_travel > 1.0 else min_travel
         self._gesture_settings["swipe_max_drift"] = max_drift / 2905.0 if max_drift > 1.0 else max_drift
         self._gesture_settings["cooldown_ms"] = cooldown_ms
-        self._gesture_settings["tap_max_duration_ms"] = tap_duration
-        self._gesture_settings["tap_max_movement"] = tap_movement / 2905.0 if tap_movement > 1.0 else tap_movement
+        self._gesture_settings["press_hold_duration_ms"] = max(300, min(1500, int(press_hold_duration_ms)))
+        self._gesture_settings["press_hold_max_movement"] = press_hold_movement / 2905.0 if press_hold_movement > 1.0 else press_hold_movement
 
         self._edge_settings = {
             "edge_width": edge_width,
             "min_travel": min_travel,
             "max_drift": max_drift,
             "cooldown_ms": cooldown_ms,
-            "tap_max_duration_ms": tap_duration,
-            "tap_max_movement": tap_movement,
+            "press_hold_duration_ms": self._gesture_settings["press_hold_duration_ms"],
+            "press_hold_max_movement": press_hold_movement,
         }
         self._has_unsaved_changes = True
         self.hitboxSettingsChanged.emit()

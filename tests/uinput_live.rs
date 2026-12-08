@@ -78,14 +78,9 @@ impl GestureHandler for ChannelGestureHandler {
     }
 }
 
-fn live_double_tap_options(single_tap: bool) -> EngineOptions {
+fn live_press_hold_options() -> EngineOptions {
     EngineOptions {
-        double_tap_zones: ZoneSet::from_zones([Zone::Left]),
-        single_tap_zones: if single_tap {
-            ZoneSet::from_zones([Zone::Left])
-        } else {
-            ZoneSet::default()
-        },
+        press_hold_zones: ZoneSet::from_zones([Zone::Left]),
         ..EngineOptions::default()
     }
 }
@@ -112,9 +107,10 @@ fn create_live_source(
     Ok((UinputRawOutputSink::new(device), device_path))
 }
 
-fn emit_left_tap(
+fn emit_left_hold(
     source: &mut UinputRawOutputSink<evdev::uinput::VirtualDevice>,
     tracking_id: i32,
+    hold_ms: u64,
 ) -> Result<(), String> {
     emit_frame(
         source,
@@ -127,7 +123,7 @@ fn emit_left_tap(
             RawEvent::btn_tool_finger(true),
         ],
     )?;
-    thread::sleep(Duration::from_millis(60));
+    thread::sleep(Duration::from_millis(hold_ms));
     emit_frame(
         source,
         [
@@ -141,67 +137,11 @@ fn emit_left_tap(
 
 #[test]
 #[ignore = "requires /dev/uinput and permission to create and grab virtual input devices"]
-fn live_proxy_recognizes_double_tap_from_real_uinput_frames() -> Result<(), String> {
-    let (mut source, device_path) = create_live_source("edgepad live double-tap source")?;
-    // Prime the kernel slot before edgepad opens the event node. The two tested
-    // taps reuse this exact position, so uinput suppresses unchanged axes and
-    // the proxy must seed and retain Type-B slot coordinates correctly.
-    emit_left_tap(&mut source, 99)?;
-    let (gesture_sender, gesture_receiver) = mpsc::channel();
-    let (ready_sender, ready_receiver) = mpsc::channel();
-
-    let proxy = thread::spawn(move || {
-        let mut handler = ChannelGestureHandler(gesture_sender);
-        run_proxy_with_gesture_handler_and_ready(
-            &ProxyRunConfig {
-                device_path,
-                limit: ProxyRunLimit::Frames {
-                    frame_boundaries: 4,
-                    stop_after_limit: StopAfterFrameLimit::WhenIdle,
-                },
-                edge_widths: EdgeWidths::all(0.10),
-                engine_options: live_double_tap_options(false),
-                slider_specs: Vec::new(),
-                mode: ProxyMode::UinputGrab,
-            },
-            &mut handler,
-            &mut |_| {
-                ready_sender
-                    .send(())
-                    .map_err(|_| "live test readiness receiver disappeared".to_string())
-            },
-        )
-    });
-
-    ready_receiver
-        .recv_timeout(Duration::from_secs(3))
-        .map_err(|err| format!("live proxy did not become ready: {err}"))?;
-    emit_left_tap(&mut source, 100)?;
-    thread::sleep(Duration::from_millis(80));
-    emit_left_tap(&mut source, 101)?;
-
-    let summary = proxy
-        .join()
-        .map_err(|_| "live proxy thread panicked".to_string())??;
-    let gesture = gesture_receiver
-        .recv_timeout(Duration::from_secs(2))
-        .map_err(|err| {
-            format!(
-                "live proxy emitted no double tap: {err}; runtime stats: {:?}",
-                summary.stats
-            )
-        })?;
-
-    assert_eq!(gesture.direction, GestureDirection::DoubleTap);
-    assert_eq!(gesture.zone, Zone::Left);
-    assert_eq!(summary.stats.gestures, vec![gesture]);
-    Ok(())
-}
-
-#[test]
-#[ignore = "requires /dev/uinput and permission to create and grab virtual input devices"]
-fn live_proxy_releases_single_tap_on_idle_deadline() -> Result<(), String> {
-    let (mut source, device_path) = create_live_source("edgepad live tap-deadline source")?;
+fn live_proxy_recognizes_press_hold_from_real_uinput_frames() -> Result<(), String> {
+    let (mut source, device_path) = create_live_source("edgepad live press-hold source")?;
+    // Prime the kernel slot before edgepad opens the event node so uinput
+    // suppresses unchanged axes and the proxy must seed and retain Type-B slot coordinates.
+    emit_left_hold(&mut source, 99, 60)?;
     let (gesture_sender, gesture_receiver) = mpsc::channel();
     let (ready_sender, ready_receiver) = mpsc::channel();
 
@@ -215,7 +155,7 @@ fn live_proxy_releases_single_tap_on_idle_deadline() -> Result<(), String> {
                     stop_after_limit: StopAfterFrameLimit::WhenIdle,
                 },
                 edge_widths: EdgeWidths::all(0.10),
-                engine_options: live_double_tap_options(true),
+                engine_options: live_press_hold_options(),
                 slider_specs: Vec::new(),
                 mode: ProxyMode::UinputGrab,
             },
@@ -231,7 +171,7 @@ fn live_proxy_releases_single_tap_on_idle_deadline() -> Result<(), String> {
     ready_receiver
         .recv_timeout(Duration::from_secs(3))
         .map_err(|err| format!("live proxy did not become ready: {err}"))?;
-    emit_left_tap(&mut source, 200)?;
+    emit_left_hold(&mut source, 100, 650)?;
 
     let summary = proxy
         .join()
@@ -240,12 +180,65 @@ fn live_proxy_releases_single_tap_on_idle_deadline() -> Result<(), String> {
         .recv_timeout(Duration::from_secs(2))
         .map_err(|err| {
             format!(
-                "idle deadline emitted no single tap: {err}; runtime stats: {:?}",
+                "live proxy emitted no press-hold: {err}; runtime stats: {:?}",
                 summary.stats
             )
         })?;
 
-    assert_eq!(gesture.direction, GestureDirection::Tap);
+    assert_eq!(gesture.direction, GestureDirection::PressHold);
+    assert_eq!(gesture.zone, Zone::Left);
+    assert_eq!(summary.stats.gestures, vec![gesture]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires /dev/uinput and permission to create and grab virtual input devices"]
+fn live_proxy_confirms_press_hold_on_idle_deadline() -> Result<(), String> {
+    let (mut source, device_path) = create_live_source("edgepad live press-hold-deadline source")?;
+    let (gesture_sender, gesture_receiver) = mpsc::channel();
+    let (ready_sender, ready_receiver) = mpsc::channel();
+
+    let proxy = thread::spawn(move || {
+        let mut handler = ChannelGestureHandler(gesture_sender);
+        run_proxy_with_gesture_handler_and_ready(
+            &ProxyRunConfig {
+                device_path,
+                limit: ProxyRunLimit::Frames {
+                    frame_boundaries: 1,
+                    stop_after_limit: StopAfterFrameLimit::WhenIdle,
+                },
+                edge_widths: EdgeWidths::all(0.10),
+                engine_options: live_press_hold_options(),
+                slider_specs: Vec::new(),
+                mode: ProxyMode::UinputGrab,
+            },
+            &mut handler,
+            &mut |_| {
+                ready_sender
+                    .send(())
+                    .map_err(|_| "live test readiness receiver disappeared".to_string())
+            },
+        )
+    });
+
+    ready_receiver
+        .recv_timeout(Duration::from_secs(3))
+        .map_err(|err| format!("live proxy did not become ready: {err}"))?;
+    emit_left_hold(&mut source, 200, 650)?;
+
+    let summary = proxy
+        .join()
+        .map_err(|_| "live proxy thread panicked".to_string())??;
+    let gesture = gesture_receiver
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(|err| {
+            format!(
+                "idle deadline emitted no press-hold: {err}; runtime stats: {:?}",
+                summary.stats
+            )
+        })?;
+
+    assert_eq!(gesture.direction, GestureDirection::PressHold);
     assert_eq!(gesture.zone, Zone::Left);
     assert_eq!(summary.stats.gestures, vec![gesture]);
     assert!(!summary.stats.idle_drain_timed_out);

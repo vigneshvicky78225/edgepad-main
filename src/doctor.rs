@@ -266,10 +266,10 @@ fn check_config(config: &DoctorConfig, report: &mut DoctorReport) -> Option<Edge
                 DoctorSection::Config,
                 "file",
                 format!(
-                    "device {}, default edge width {}, tap min {}ms, swipe min {}, {}, {}",
+                    "device {}, default edge width {}, press-hold {}ms, swipe min {}, {}, {}",
                     device_config_value_label(&edgepad_config.device),
                     percent_label(edgepad_config.edge_width),
-                    edgepad_config.tap_min_duration_ms,
+                    edgepad_config.press_hold_duration_ms,
                     percent_label(edgepad_config.swipe_min_distance),
                     gesture_binding_count_label(edgepad_config.gestures.len()),
                     slider_count_label(edgepad_config.sliders.len())
@@ -1886,8 +1886,7 @@ fn direction_name(direction: GestureDirection) -> &'static str {
         GestureDirection::Down => "down",
         GestureDirection::Left => "left",
         GestureDirection::Right => "right",
-        GestureDirection::Tap => "tap",
-        GestureDirection::DoubleTap => "double-tap",
+        GestureDirection::PressHold => "press-hold",
     }
 }
 
@@ -1904,8 +1903,8 @@ fn slider_direction_name(direction: SliderDirection) -> &'static str {
 mod tests {
     use super::*;
     use crate::config::{
-        EdgeWidthOverrides, GestureActionConfig, GestureBindingConfig, DEFAULT_SWIPE_MIN_DISTANCE,
-        DEFAULT_TAP_MIN_DURATION_MS,
+        EdgeWidthOverrides, GestureActionConfig, GestureBindingConfig,
+        DEFAULT_PRESS_HOLD_DURATION_MS, DEFAULT_SWIPE_MIN_DISTANCE,
     };
 
     #[test]
@@ -1957,7 +1956,7 @@ mod tests {
                 right: Some(0.14),
                 ..EdgeWidthOverrides::default()
             },
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             gestures: vec![
                 GestureBindingConfig {
@@ -1992,7 +1991,7 @@ mod tests {
             device: DeviceConfig::Path(PathBuf::from("/dev/input/event7")),
             edge_width: 0.10,
             edge_width_overrides: EdgeWidthOverrides::default(),
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             gestures: Vec::new(),
             sliders: Vec::new(),
@@ -2016,7 +2015,7 @@ mod tests {
             device: DeviceConfig::Auto,
             edge_width: 0.10,
             edge_width_overrides: EdgeWidthOverrides::default(),
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             gestures: Vec::new(),
             sliders: Vec::new(),
@@ -2044,7 +2043,7 @@ mod tests {
             device: DeviceConfig::Auto,
             edge_width: 0.10,
             edge_width_overrides: EdgeWidthOverrides::default(),
-            tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
+            press_hold_duration_ms: DEFAULT_PRESS_HOLD_DURATION_MS,
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,
             gestures: vec![GestureBindingConfig {
                 zone: Zone::Right,

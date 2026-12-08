@@ -40,8 +40,8 @@ ScrollView {
                     minTravelSlider.value = 250
                     maxDriftSlider.value = 120
                     cooldownSlider.value = 250
-                    tapDurationSlider.value = 200
-                    tapMovementSlider.value = 50
+                    pressHoldDurationSlider.value = 600
+                    pressHoldMovementSlider.value = 116
                     saveSettings()
                 }
             }
@@ -243,7 +243,7 @@ ScrollView {
             }
         }
 
-        // Tap Timing & Advanced Calibration Card
+        // Press & Hold Timing & Advanced Calibration Card
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 130
@@ -258,7 +258,7 @@ ScrollView {
                 spacing: 10
 
                 Text {
-                    text: "Tap Timing & Finger Contact Precision"
+                    text: "Press & Hold Timing & Finger Contact Precision"
                     font.bold: true
                     font.pixelSize: 14
                     color: "#ffffff"
@@ -273,16 +273,16 @@ ScrollView {
                         spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "Tap Max Duration:"; color: "#ecf0f1"; font.pixelSize: 12; Layout.fillWidth: true }
-                            Text { text: tapDurationSlider.value + " ms"; color: "#3daee9"; font.bold: true; font.pixelSize: 12 }
+                            Text { text: "Press & Hold Duration:"; color: "#ecf0f1"; font.pixelSize: 12; Layout.fillWidth: true }
+                            Text { text: pressHoldDurationSlider.value + " ms"; color: "#3daee9"; font.bold: true; font.pixelSize: 12 }
                         }
                         Slider {
-                            id: tapDurationSlider
+                            id: pressHoldDurationSlider
                             Layout.fillWidth: true
-                            from: 50
-                            to: 500
+                            from: 300
+                            to: 1500
                             stepSize: 25
-                            value: edgepadController.edgeSettings.tap_max_duration_ms || 200
+                            value: edgepadController.edgeSettings.press_hold_duration_ms || 600
                             onMoved: saveSettings()
                         }
                     }
@@ -292,16 +292,16 @@ ScrollView {
                         spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "Tap Movement Limit:"; color: "#ecf0f1"; font.pixelSize: 12; Layout.fillWidth: true }
-                            Text { text: tapMovementSlider.value + " units"; color: "#3daee9"; font.bold: true; font.pixelSize: 12 }
+                            Text { text: "Hold Movement Limit:"; color: "#ecf0f1"; font.pixelSize: 12; Layout.fillWidth: true }
+                            Text { text: pressHoldMovementSlider.value + " units"; color: "#3daee9"; font.bold: true; font.pixelSize: 12 }
                         }
                         Slider {
-                            id: tapMovementSlider
+                            id: pressHoldMovementSlider
                             Layout.fillWidth: true
                             from: 10
                             to: 200
                             stepSize: 10
-                            value: edgepadController.edgeSettings.tap_max_movement || 50
+                            value: edgepadController.edgeSettings.press_hold_max_movement || 116
                             onMoved: saveSettings()
                         }
                     }
@@ -316,8 +316,8 @@ ScrollView {
             minTravelSlider.value,
             maxDriftSlider.value,
             cooldownSlider.value,
-            tapDurationSlider.value,
-            tapMovementSlider.value
+            pressHoldDurationSlider.value,
+            pressHoldMovementSlider.value
         )
     }
 }

@@ -877,10 +877,6 @@ pub fn route_raw_frame(engine: &mut Engine, frame: &RawFrame) -> Result<RoutedRa
         .filter(|event| event.kind == EV_KEY && is_pointer_button_code(event.code))
         .collect::<Vec<_>>();
     let mut promoted_contacts = Vec::new();
-    let mut canceled_tap_gestures = Vec::new();
-    if physical_buttons.iter().any(|event| event.value != 0) {
-        canceled_tap_gestures = engine.interrupt_tap_sequence();
-    }
     // Treat a press as held for this entire frame, regardless of event ordering.
     // On a buttonpad, existing and newly starting contacts must pass through for
     // the click. Apply releases only after processing the frame's contacts.
@@ -899,11 +895,10 @@ pub fn route_raw_frame(engine: &mut Engine, frame: &RawFrame) -> Result<RoutedRa
     promoted_contacts.extend(output.passthrough.iter().copied());
     let passthrough = raw_passthrough_events_for_core_passthrough(frame, &promoted_contacts);
 
-    canceled_tap_gestures.extend(output.gestures);
     Ok(RoutedRawFrame {
         passthrough,
         physical_buttons,
-        gestures: canceled_tap_gestures,
+        gestures: output.gestures,
         slider_steps: output.slider_steps,
         cancellations: output.cancellations,
         resync_required: output.resync_required,

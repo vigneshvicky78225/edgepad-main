@@ -297,94 +297,83 @@ class TestEdgepadGuiBackend(unittest.TestCase):
             self.assertEqual(ctrl.encoderRepeatIntervalMs, 20)
 
 
-    def test_default_tap_actions(self):
-        """Verify default tap actions return recommended mappings with valid zones and gestures."""
-        from gui.backend.config_manager import default_tap_actions, VALID_ZONES, VALID_TAP_DIRECTIONS
+    def test_default_press_hold_actions(self):
+        """Verify default Press & Hold actions return recommended mappings with valid zones and gestures."""
+        from gui.backend.config_manager import default_press_hold_actions, VALID_ZONES, VALID_PRESS_HOLD_DIRECTIONS
 
-        taps = default_tap_actions()
-        self.assertGreaterEqual(len(taps), 3)
+        holds = default_press_hold_actions()
+        self.assertGreaterEqual(len(holds), 3)
 
-        for rule in taps:
+        for rule in holds:
             self.assertIn(rule["edge"], VALID_ZONES)
-            self.assertIn(rule["direction"], VALID_TAP_DIRECTIONS)
+            self.assertIn(rule["direction"], VALID_PRESS_HOLD_DIRECTIONS)
             self.assertTrue(rule["enabled"])
             self.assertIn(rule["action"]["type"], ["media", "command", "key"])
 
-    def test_tap_and_swipe_rules_partitioning(self):
-        """Verify tapRules and swipeRules correctly filter and maintain originalIndex."""
+    def test_press_hold_and_swipe_rules_partitioning(self):
+        """Verify pressHoldRules and swipeRules correctly filter and maintain originalIndex."""
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = Path(tmpdir) / "edgepad.toml"
             ctrl = EdgepadController()
             ctrl.config_manager.config_path = cfg_path
             ctrl.resetToDefaults()
 
-            # Initially, default preset has 4 swipe rules and 0 tap rules
+            # Initially, default preset has 4 swipe rules and 0 press-hold rules
             self.assertEqual(len(ctrl.swipeRules), 4)
-            self.assertEqual(len(ctrl.tapRules), 0)
+            self.assertEqual(len(ctrl.pressHoldRules), 0)
 
-            # Add a tap rule
-            ctrl.addTapRule({
-                "name": "Left Tap Mute",
+            # Add a press-hold rule
+            ctrl.setPressHoldZoneRule("left", {
+                "name": "Left Hold Mute",
                 "enabled": True,
-                "edge": "left",
-                "direction": "tap",
                 "action": {"type": "media", "media_action": "mute", "key": "KEY_MUTE"},
             })
 
             self.assertEqual(len(ctrl.swipeRules), 4)
-            self.assertEqual(len(ctrl.tapRules), 1)
-            self.assertEqual(ctrl.tapRules[0]["originalIndex"], 4)
-            self.assertEqual(ctrl.tapRules[0]["direction"], "tap")
+            self.assertEqual(len(ctrl.pressHoldRules), 1)
+            self.assertEqual(ctrl.pressHoldRules[0]["originalIndex"], 4)
+            self.assertEqual(ctrl.pressHoldRules[0]["direction"], "press-hold")
 
-    def test_tap_rule_controller_crud(self):
-        """Verify adding, updating, toggling, duplicating, and removing tap rules."""
+    def test_press_hold_rule_controller_crud(self):
+        """Verify adding, updating, toggling, and clearing Press & Hold zone rules."""
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = Path(tmpdir) / "edgepad.toml"
             ctrl = EdgepadController()
             ctrl.config_manager.config_path = cfg_path
             ctrl.resetToDefaults()
 
-            # 1. Add Tap Rule
-            ctrl.addTapRule({
+            # 1. Add Press & Hold Rule
+            ctrl.setPressHoldZoneRule("top", {
                 "name": "Top Play/Pause",
                 "enabled": True,
-                "edge": "top",
-                "direction": "tap",
                 "action": {"type": "media", "media_action": "play_pause", "key": "KEY_PLAYPAUSE"},
             })
-            self.assertEqual(len(ctrl.tapRules), 1)
+            self.assertEqual(len(ctrl.pressHoldRules), 1)
             self.assertTrue(ctrl.hasUnsavedChanges)
 
-            # 2. Update Tap Rule
-            ctrl.updateTapRule(0, {
+            # 2. Update Press & Hold Rule
+            ctrl.setPressHoldZoneRule("top", {
                 "name": "Top Stop",
                 "enabled": True,
-                "edge": "top",
-                "direction": "double-tap",
                 "action": {"type": "media", "media_action": "stop", "key": "KEY_STOPCD"},
             })
-            self.assertEqual(len(ctrl.tapRules), 1)
-            self.assertEqual(ctrl.tapRules[0]["name"], "Top Stop")
-            self.assertEqual(ctrl.tapRules[0]["direction"], "double-tap")
+            self.assertEqual(len(ctrl.pressHoldRules), 1)
+            self.assertEqual(ctrl.pressHoldRules[0]["name"], "Top Stop")
+            self.assertEqual(ctrl.pressHoldRules[0]["direction"], "press-hold")
 
-            # 3. Toggle Tap Rule
-            ctrl.toggleTapRule(0, False)
-            self.assertFalse(ctrl.tapRules[0]["enabled"])
+            # 3. Toggle Press & Hold Rule
+            ctrl.togglePressHoldZoneRule("top", False)
+            self.assertFalse(ctrl.pressHoldRules[0]["enabled"])
 
-            # 4. Duplicate Tap Rule
-            ctrl.duplicateTapRule(0)
-            self.assertEqual(len(ctrl.tapRules), 2)
-            self.assertIn("Copy", ctrl.tapRules[1]["name"])
+            # 4. Clear Press & Hold Rule
+            ctrl.clearPressHoldZoneRule("top")
+            self.assertEqual(len(ctrl.pressHoldRules), 0)
 
-            # 5. Remove Tap Rule
-            ctrl.removeTapRule(1)
-            self.assertEqual(len(ctrl.tapRules), 1)
-
-            # 6. Save Configuration
+            # 5. Save Configuration
             ctrl.saveConfiguration()
             self.assertFalse(ctrl.hasUnsavedChanges)
 
-    def test_tap_action_types_normalization_and_serialization(self):
+    def test_press_hold_action_types_normalization_and_serialization(self):
         """Verify round-trip TOML serialization for key, media, command, workspace, and none."""
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = Path(tmpdir) / "edgepad.toml"
@@ -395,39 +384,32 @@ class TestEdgepadGuiBackend(unittest.TestCase):
                 "encoder": {"enabled": True, "step_size": 50.0, "dead_zone": 10.0, "repeat_interval_ms": 20},
                 "gestures": [
                     {
-                        "name": "Key Tap",
+                        "name": "Key Hold",
                         "enabled": True,
                         "edge": "left",
-                        "direction": "tap",
+                        "direction": "press-hold",
                         "action": {"type": "key", "key": "KEY_MUTE", "repeat": 1},
                     },
                     {
-                        "name": "Media Tap",
+                        "name": "Media Hold",
                         "enabled": True,
                         "edge": "top",
-                        "direction": "tap",
+                        "direction": "press-hold",
                         "action": {"type": "media", "media_action": "play_pause", "key": "KEY_PLAYPAUSE"},
                     },
                     {
-                        "name": "Command Tap",
+                        "name": "Command Hold",
                         "enabled": True,
                         "edge": "bottom",
-                        "direction": "double-tap",
-                        "action": {"type": "command", "argv": ["notify-send", "Edgepad", "Double tap"]},
+                        "direction": "press-hold",
+                        "action": {"type": "command", "argv": ["notify-send", "Edgepad", "Press hold"]},
                     },
                     {
-                        "name": "Workspace Tap",
+                        "name": "Workspace Hold",
                         "enabled": True,
                         "edge": "right",
-                        "direction": "tap",
+                        "direction": "press-hold",
                         "action": {"type": "workspace", "workspace_action": "next"},
-                    },
-                    {
-                        "name": "Disabled Tap",
-                        "enabled": False,
-                        "edge": "right",
-                        "direction": "double-tap",
-                        "action": {"type": "none"},
                     },
                 ],
             }
@@ -440,27 +422,26 @@ class TestEdgepadGuiBackend(unittest.TestCase):
                 toml_text = f.read()
 
             self.assertIn("[encoder]", toml_text)
-            self.assertIn('direction = "tap"', toml_text)
-            self.assertIn('direction = "double-tap"', toml_text)
-            self.assertIn('action = ["notify-send", "Edgepad", "Double tap"]', toml_text)
+            self.assertIn('direction = "press-hold"', toml_text)
+            self.assertIn('action = ["notify-send", "Edgepad", "Press hold"]', toml_text)
 
             # Load back and verify normalization
             loaded, err = cm.load_config()
             self.assertIsNone(err)
-            self.assertEqual(len(loaded["gestures"]), 5)
+            self.assertEqual(len(loaded["gestures"]), 4)
 
             # Check command action survived
-            cmd_g = [g for g in loaded["gestures"] if g["name"] == "Command Tap"][0]
+            cmd_g = [g for g in loaded["gestures"] if g["name"] == "Command Hold"][0]
             self.assertEqual(cmd_g["action"]["type"], "command")
-            self.assertEqual(cmd_g["action"]["argv"], ["notify-send", "Edgepad", "Double tap"])
+            self.assertEqual(cmd_g["action"]["argv"], ["notify-send", "Edgepad", "Press hold"])
 
             # Check media action survived
-            media_g = [g for g in loaded["gestures"] if g["name"] == "Media Tap"][0]
+            media_g = [g for g in loaded["gestures"] if g["name"] == "Media Hold"][0]
             self.assertEqual(media_g["action"]["type"], "media")
             self.assertEqual(media_g["action"]["key"], "KEY_PLAYPAUSE")
 
-    def test_validation_tap_vs_slider_conflicts(self):
-        """Verify directional swipe conflicts with sliders, while tap gestures on sliders are allowed."""
+    def test_validation_press_hold_vs_slider_conflicts(self):
+        """Verify directional swipe conflicts with sliders, while press-hold gestures on sliders are allowed."""
         cm = ConfigManager()
 
         base_cfg = {
@@ -489,17 +470,17 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         self.assertFalse(valid)
         self.assertTrue(any("conflicts with active slider" in e for e in errors))
 
-        # 2. Tap on slider edge -> ALLOWED (Rust engine explicitly allows taps on slider edges)
+        # 2. Press & Hold on slider edge -> ALLOWED
         good_cfg = copy.deepcopy(base_cfg)
         good_cfg["gestures"].append({
-            "name": "Tap on Slider Edge",
+            "name": "Press & Hold on Slider Edge",
             "enabled": True,
             "edge": "right",
-            "direction": "tap",
+            "direction": "press-hold",
             "action": {"type": "key", "key": "KEY_MUTE"},
         })
         valid, errors = cm.validate_config(good_cfg)
-        self.assertTrue(valid, f"Tap on slider edge should be allowed: {errors}")
+        self.assertTrue(valid, f"Press & Hold on slider edge should be allowed: {errors}")
 
     def test_validation_invalid_keycodes_and_commands(self):
         """Verify validation of unknown keys and executable command availability."""
@@ -514,7 +495,7 @@ class TestEdgepadGuiBackend(unittest.TestCase):
                     "name": "Bad Key",
                     "enabled": True,
                     "edge": "top",
-                    "direction": "tap",
+                    "direction": "press-hold",
                     "action": {"type": "key", "key": "KEY_NONEXISTENT_XYZ"},
                 }
             ],
@@ -534,8 +515,8 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         res_empty = ctrl.validateCommand([])
         self.assertFalse(res_empty["valid"])
 
-    def test_reset_tap_actions_to_defaults(self):
-        """Verify resetting tap actions populates recommended defaults while keeping swipes intact."""
+    def test_reset_press_hold_to_defaults(self):
+        """Verify resetting Press & Hold populates recommended defaults while keeping swipes intact."""
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = Path(tmpdir) / "edgepad.toml"
             ctrl = EdgepadController()
@@ -543,29 +524,29 @@ class TestEdgepadGuiBackend(unittest.TestCase):
             ctrl.resetToDefaults()
 
             self.assertEqual(len(ctrl.swipeRules), 4)
-            self.assertEqual(len(ctrl.tapRules), 0)
+            self.assertEqual(len(ctrl.pressHoldRules), 0)
 
-            ctrl.resetTapActionsToDefaults()
+            ctrl.resetPressHoldToDefaults()
             self.assertEqual(len(ctrl.swipeRules), 4, "Swipe rules must remain intact")
-            self.assertGreaterEqual(len(ctrl.tapRules), 3, "Recommended tap rules populated")
+            self.assertGreaterEqual(len(ctrl.pressHoldRules), 3, "Recommended Press & Hold rules populated")
 
     def test_ipc_simulated_vs_hardware_events_and_debounce(self):
         """Verify live testing distinguishes simulated vs hardware events and debounces duplicates."""
         ctrl = EdgepadController()
 
         # Test simulation
-        ctrl.testGestureAction("left", "tap", "media", "KEY_MUTE", "Left Tap (Mute)")
+        ctrl.testGestureAction("left", "press-hold", "media", "KEY_MUTE", "Left Press & Hold (Mute)")
         last = ctrl.lastGesture
         self.assertTrue(last["is_simulated"])
         self.assertTrue(last["test_mode"])
         self.assertEqual(last["zone"], "left")
-        self.assertEqual(last["direction"], "tap")
+        self.assertEqual(last["direction"], "press-hold")
 
         # Hardware IPC event
         ctrl._on_ipc_event({
             "event": "gesture",
             "zone": "top",
-            "direction": "tap",
+            "direction": "press-hold",
             "action_type": "key",
             "key": "KEY_PLAYPAUSE",
             "success": True,
@@ -573,11 +554,10 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         last_hw = ctrl.lastGesture
         self.assertFalse(last_hw["is_simulated"])
         self.assertEqual(last_hw["zone"], "top")
-        self.assertEqual(last_hw["direction"], "tap")
+        self.assertEqual(last_hw["direction"], "press-hold")
 
-
-    def test_tap_actions_full_crud_lifecycle_and_persistence(self):
-        """Verify adding, editing, toggling, deleting, and saving tap actions preserves swipes and parses in Rust."""
+    def test_press_hold_full_crud_lifecycle_and_persistence(self):
+        """Verify adding, editing, toggling, deleting, and saving Press & Hold actions preserves swipes and parses in Rust."""
         import subprocess
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -587,14 +567,12 @@ class TestEdgepadGuiBackend(unittest.TestCase):
             ctrl.resetToDefaults()
 
             self.assertEqual(len(ctrl.swipeRules), 4)
-            self.assertEqual(len(ctrl.tapRules), 0)
+            self.assertEqual(len(ctrl.pressHoldRules), 0)
 
-            # 1. Add single tap rule on Top edge
-            new_tap = {
+            # 1. Add Press & Hold rule on Top edge
+            new_hold = {
                 "name": "Play/Pause Media",
                 "enabled": True,
-                "edge": "top",
-                "direction": "tap",
                 "action": {
                     "type": "media",
                     "media_action": "play_pause",
@@ -602,38 +580,30 @@ class TestEdgepadGuiBackend(unittest.TestCase):
                     "repeat": 1,
                 },
             }
-            ctrl.addTapRule(new_tap)
-            self.assertEqual(len(ctrl.tapRules), 1)
-            self.assertEqual(ctrl.tapRules[0]["name"], "Play/Pause Media")
+            ctrl.setPressHoldZoneRule("top", new_hold)
+            self.assertEqual(len(ctrl.pressHoldRules), 1)
+            self.assertEqual(ctrl.pressHoldRules[0]["name"], "Play/Pause Media")
             self.assertTrue(ctrl.hasUnsavedChanges)
 
-            # 2. Add double tap rule on Top edge
-            double_tap = {
-                "name": "Stop Media",
+            # 2. Add Press & Hold rule on Left edge
+            ctrl.setPressHoldZoneRule("left", {
+                "name": "Mute Audio",
                 "enabled": True,
-                "edge": "top",
-                "direction": "double-tap",
-                "action": {
-                    "type": "media",
-                    "media_action": "stop",
-                    "key": "KEY_STOPCD",
-                    "repeat": 1,
-                },
-            }
-            ctrl.addTapRule(double_tap)
-            self.assertEqual(len(ctrl.tapRules), 2)
+                "action": {"type": "key", "key": "KEY_MUTE", "repeat": 1},
+            })
+            self.assertEqual(len(ctrl.pressHoldRules), 2)
 
-            # 3. Update the tap rule
-            updated_tap = dict(new_tap)
-            updated_tap["name"] = "Toggle Music"
-            ctrl.updateTapRule(0, updated_tap)
-            self.assertEqual(ctrl.tapRules[0]["name"], "Toggle Music")
+            # 3. Update the Top Press & Hold rule
+            updated_hold = dict(new_hold)
+            updated_hold["name"] = "Toggle Music"
+            ctrl.setPressHoldZoneRule("top", updated_hold)
+            self.assertEqual(ctrl.pressHoldRules[0]["name"], "Toggle Music")
 
             # 4. Toggle enabled
-            ctrl.toggleTapRule(0, False)
-            self.assertFalse(ctrl.tapRules[0]["enabled"])
-            ctrl.toggleTapRule(0, True)
-            self.assertTrue(ctrl.tapRules[0]["enabled"])
+            ctrl.togglePressHoldZoneRule("top", False)
+            self.assertFalse(ctrl.pressHoldRules[0]["enabled"])
+            ctrl.togglePressHoldZoneRule("top", True)
+            self.assertTrue(ctrl.pressHoldRules[0]["enabled"])
 
             # 5. Save configuration
             ctrl.saveConfiguration()
@@ -656,72 +626,68 @@ class TestEdgepadGuiBackend(unittest.TestCase):
             fresh_ctrl._load_initial_state()
 
             self.assertEqual(len(fresh_ctrl.swipeRules), 4, "All 4 swipe rules must be preserved")
-            self.assertEqual(len(fresh_ctrl.tapRules), 2, "Both tap rules must survive reload")
-            self.assertEqual(fresh_ctrl.tapRules[0]["name"], "Toggle Music")
-            self.assertEqual(fresh_ctrl.tapRules[0]["edge"], "top")
-            self.assertEqual(fresh_ctrl.tapRules[0]["direction"], "tap")
-            self.assertEqual(fresh_ctrl.tapRules[1]["name"], "Stop Media")
-            self.assertEqual(fresh_ctrl.tapRules[1]["direction"], "double-tap")
+            self.assertEqual(len(fresh_ctrl.pressHoldRules), 2, "Both Press & Hold rules must survive reload")
+            self.assertEqual(fresh_ctrl.pressHoldRules[0]["name"], "Toggle Music")
+            self.assertEqual(fresh_ctrl.pressHoldRules[0]["edge"], "top")
+            self.assertEqual(fresh_ctrl.pressHoldRules[0]["direction"], "press-hold")
 
-            # 8. Delete a tap rule
-            fresh_ctrl.removeTapRule(0)
-            self.assertEqual(len(fresh_ctrl.tapRules), 1)
+            # 8. Delete a Press & Hold rule
+            fresh_ctrl.clearPressHoldZoneRule("top")
+            self.assertEqual(len(fresh_ctrl.pressHoldRules), 1)
             fresh_ctrl.saveConfiguration()
 
             reloaded_again = EdgepadController()
             reloaded_again.config_manager.config_path = cfg_path
             reloaded_again._load_initial_state()
-            self.assertEqual(len(reloaded_again.tapRules), 1)
+            self.assertEqual(len(reloaded_again.pressHoldRules), 1)
             self.assertEqual(len(reloaded_again.swipeRules), 4)
 
-    def test_separate_tap_actions_and_edge_gestures_navigation(self):
-        """Verify QML navigation genuinely separates Tap Actions (Page 1) and Edge Gestures (Page 2)."""
+    def test_separate_press_hold_and_edge_gestures_navigation(self):
+        """Verify QML navigation genuinely separates Press & Hold (Page 1) and Edge Gestures (Page 2)."""
         base_dir = Path(__file__).resolve().parent.parent
         main_qml = (base_dir / "gui" / "qml" / "Main.qml").read_text()
         gestures_view = (base_dir / "gui" / "qml" / "views" / "GesturesView.qml").read_text()
-        tap_actions_view = (base_dir / "gui" / "qml" / "views" / "TapActionsView.qml").read_text()
+        press_hold_view = (base_dir / "gui" / "qml" / "views" / "PressHoldView.qml").read_text()
         dashboard_view = (base_dir / "gui" / "qml" / "views" / "DashboardView.qml").read_text()
 
-        # Main sidebar navigation: distinct page indices for Tap Actions and Edge Gestures
-        self.assertIn('{ name: "Tap Actions", icon: "🎯", page: 1 }', main_qml)
+        # Main sidebar navigation: distinct page indices for Press & Hold and Edge Gestures
+        self.assertIn('{ name: "Press & Hold", icon: "✋", page: 1 }', main_qml)
         self.assertIn('{ name: "Edge Gestures", icon: "⚡", page: 2 }', main_qml)
-        self.assertIn("TapActionsView { id: tapActionsViewItem }", main_qml)
+        self.assertIn("PressHoldView { id: pressHoldViewItem }", main_qml)
         self.assertIn("GesturesView { id: gesturesViewItem }", main_qml)
 
-        # GesturesView is strictly Edge Swipes and Rotary Encoder (no tap tabs or tap editor dialog)
+        # GesturesView is strictly Edge Swipes and Rotary Encoder
         self.assertIn("⚡ Edge Swipes (", gestures_view)
         self.assertIn("🎛️ Rotary Encoder & Sliders", gestures_view)
         self.assertNotIn("tapEditorDialog", gestures_view)
         self.assertNotIn("tapListView", gestures_view)
 
-        # TapActionsView is dedicated to the four corner double-taps
-        self.assertIn("Touchpad Corner Double-Tap Actions", tap_actions_view)
-        self.assertIn("top-left", tap_actions_view)
-        self.assertIn("top-right", tap_actions_view)
-        self.assertIn("bottom-left", tap_actions_view)
-        self.assertIn("bottom-right", tap_actions_view)
-        self.assertIn("shortcutRecordDialog", tap_actions_view)
-        self.assertNotIn("swipeListView", tap_actions_view)
-        self.assertNotIn("EncoderSettingsCard", tap_actions_view)
+        # PressHoldView has general settings + all 8 edge and corner zones
+        self.assertIn("Press & Hold Actions", press_hold_view)
+        self.assertIn("top-left", press_hold_view)
+        self.assertIn("top-right", press_hold_view)
+        self.assertIn("bottom-left", press_hold_view)
+        self.assertIn("bottom-right", press_hold_view)
+        self.assertNotIn("swipeListView", press_hold_view)
+        self.assertNotIn("EncoderSettingsCard", press_hold_view)
 
-        # Dashboard navigation points to Page 1 for Tap Actions
-        self.assertIn("Configure Tap Actions", dashboard_view)
+        # Dashboard navigation points to Page 1 for Press & Hold
+        self.assertIn("Configure Press & Hold", dashboard_view)
         self.assertIn("navigateToPage(1)", dashboard_view)
 
-    def test_corner_double_tap_exclusivity_and_validation(self):
-        """Verify only double-tap is permitted for corner zones and single/triple tap are rejected."""
+    def test_corner_press_hold_exclusivity_and_validation(self):
+        """Verify only press-hold is permitted for corner zones."""
         cfg = ConfigManager()
 
-        # Valid corner double-tap rule
         valid_config = {
             "device": "/dev/input/event0",
             "edge_width": 0.12,
             "engine": {"min_travel": 250, "max_drift": 120, "cooldown_ms": 250},
             "gestures": [
                 {
-                    "name": "Top-Left Double Tap",
+                    "name": "Top-Left Press & Hold",
                     "edge": "top-left",
-                    "direction": "double-tap",
+                    "direction": "press-hold",
                     "keys": ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"],
                     "action": {"type": "shortcut", "keys": ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"]},
                 }
@@ -730,19 +696,11 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         ok, msg = cfg.validate_config(valid_config)
         self.assertTrue(ok, f"Expected valid config, got: {msg}")
 
-        # Reject single-tap for corner zone
-        invalid_tap = copy.deepcopy(valid_config)
-        invalid_tap["gestures"][0]["direction"] = "tap"
-        ok, msg = cfg.validate_config(invalid_tap)
+        invalid_swipe = copy.deepcopy(valid_config)
+        invalid_swipe["gestures"][0]["direction"] = "up"
+        ok, msg = cfg.validate_config(invalid_swipe)
         self.assertFalse(ok)
-        self.assertTrue(any("Corner zones support double-tap only" in m for m in msg), f"Errors: {msg}")
-
-        # Reject triple-tap or long-press for corner zone
-        invalid_triple = copy.deepcopy(valid_config)
-        invalid_triple["gestures"][0]["direction"] = "triple-tap"
-        ok, msg = cfg.validate_config(invalid_triple)
-        self.assertFalse(ok)
-        self.assertTrue(any("Corner zones support double-tap only" in m for m in msg), f"Errors: {msg}")
+        self.assertTrue(any("Corner zones support press-hold only" in m for m in msg), f"Errors: {msg}")
 
     def test_shortcut_normalization_and_formatting(self):
         """Verify shortcut key normalization (Ctrl->Alt->Shift->Super->Key) and display formatting."""
@@ -775,16 +733,16 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         self.assertEqual(parsed_keys, ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_M"])
         self.assertEqual(parsed_display, "Ctrl + Shift + M")
 
-    def test_controller_corner_double_tap_crud_and_recording(self):
-        """Verify controller slots for shortcut recording, activation-key filtering, and corner CRUD."""
+    def test_controller_corner_press_hold_crud_and_recording(self):
+        """Verify controller slots for shortcut recording, activation-key filtering, and corner Press & Hold CRUD."""
         ctrl = EdgepadController()
 
-        # Check 4 corner rules exist
-        corner_rules = ctrl.cornerTapRules
-        self.assertIn("top-left", corner_rules)
-        self.assertIn("top-right", corner_rules)
-        self.assertIn("bottom-left", corner_rules)
-        self.assertIn("bottom-right", corner_rules)
+        # Check all 8 zones exist in pressHoldZoneRules
+        zone_rules = ctrl.pressHoldZoneRules
+        self.assertIn("top-left", zone_rules)
+        self.assertIn("top-right", zone_rules)
+        self.assertIn("bottom-left", zone_rules)
+        self.assertIn("bottom-right", zone_rules)
 
         # Start shortcut recording for top-left
         ctrl.startShortcutRecording("top-left")
@@ -796,7 +754,6 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         self.assertEqual(ctrl.recordedKeys, [])
 
         # Process valid combination: Ctrl + Alt + T
-        # Qt.Key_T = 0x54, Qt.ControlModifier = 0x04000000, Qt.AltModifier = 0x08000000
         res = ctrl.processRecordedKey(0x54, 0x04000000 | 0x08000000)
         self.assertTrue(res["valid"])
         self.assertEqual(ctrl.recordedKeys, ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"])
@@ -806,25 +763,25 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         ctrl.confirmRecordedShortcut()
         self.assertFalse(ctrl.isRecording)
 
-        tl_rule = ctrl.getCornerRule("top-left")
+        tl_rule = ctrl.pressHoldZoneRules["top-left"]
         self.assertTrue(tl_rule.get("configured"))
         self.assertEqual(tl_rule.get("shortcutDisplay"), "Ctrl + Alt + T")
         self.assertEqual(tl_rule.get("keys"), ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"])
 
         # Toggle corner rule
-        ctrl.toggleCornerRule("top-left", False)
-        self.assertFalse(ctrl.getCornerRule("top-left").get("enabled"))
-        ctrl.toggleCornerRule("top-left", True)
-        self.assertTrue(ctrl.getCornerRule("top-left").get("enabled"))
+        ctrl.togglePressHoldZoneRule("top-left", False)
+        self.assertFalse(ctrl.pressHoldZoneRules["top-left"].get("enabled"))
+        ctrl.togglePressHoldZoneRule("top-left", True)
+        self.assertTrue(ctrl.pressHoldZoneRules["top-left"].get("enabled"))
 
         # Clear corner shortcut
-        ctrl.clearCornerShortcut("top-left")
-        cleared_rule = ctrl.getCornerRule("top-left")
+        ctrl.clearPressHoldZoneRule("top-left")
+        cleared_rule = ctrl.pressHoldZoneRules["top-left"]
         self.assertFalse(cleared_rule.get("configured"))
 
-        # Reset corner rules to defaults
-        ctrl.resetCornerRulesToDefaults()
-        default_tl = ctrl.getCornerRule("top-left")
+        # Reset Press & Hold to defaults
+        ctrl.resetPressHoldToDefaults()
+        default_tl = ctrl.pressHoldZoneRules["top-left"]
         self.assertTrue(default_tl.get("configured"))
         self.assertEqual(default_tl.get("keys"), ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_M"])
 
@@ -834,8 +791,8 @@ class TestEdgepadGuiBackend(unittest.TestCase):
         ctrl.cancelShortcutRecording()
         self.assertFalse(ctrl.isRecording)
 
-    def test_corner_double_tap_serialization_and_persistence(self):
-        """Verify saving corner double-tap actions to TOML with keys = [...] and reloading."""
+    def test_corner_press_hold_serialization_and_persistence(self):
+        """Verify saving corner Press & Hold actions to TOML with keys = [...] and reloading."""
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = Path(tmpdir) / "edgepad.toml"
 
@@ -852,7 +809,7 @@ class TestEdgepadGuiBackend(unittest.TestCase):
 
             content = cfg_path.read_text()
             self.assertIn('zone = "top-left"', content)
-            self.assertIn('direction = "double-tap"', content)
+            self.assertIn('direction = "press-hold"', content)
             self.assertIn('keys = ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"]', content)
             self.assertIn('zone = "top-right"', content)
             self.assertIn('keys = ["KEY_LEFTMETA", "KEY_L"]', content)
@@ -862,12 +819,12 @@ class TestEdgepadGuiBackend(unittest.TestCase):
             reloaded.config_manager.config_path = cfg_path
             reloaded._load_initial_state()
 
-            tl = reloaded.getCornerRule("top-left")
+            tl = reloaded.pressHoldZoneRules["top-left"]
             self.assertTrue(tl.get("configured"))
             self.assertEqual(tl.get("keys"), ["KEY_LEFTCTRL", "KEY_LEFTALT", "KEY_T"])
             self.assertEqual(tl.get("shortcutDisplay"), "Ctrl + Alt + T")
 
-            tr = reloaded.getCornerRule("top-right")
+            tr = reloaded.pressHoldZoneRules["top-right"]
             self.assertTrue(tr.get("configured"))
             self.assertEqual(tr.get("keys"), ["KEY_LEFTMETA", "KEY_L"])
             self.assertEqual(tr.get("shortcutDisplay"), "Super + L")

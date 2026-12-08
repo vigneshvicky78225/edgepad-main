@@ -628,7 +628,7 @@ ScrollView {
                     }
                 }
 
-                // Card B: Corner Double-Tap Hitboxes
+                // Card B: Corner Press & Hold Hitboxes
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: cornersCol.implicitHeight + 36
@@ -657,7 +657,7 @@ ScrollView {
                                     color: "#af7ac5"
                                 }
                                 Text {
-                                    text: "Priority double-tap shortcut hitboxes at the 4 physical touchpad corners"
+                                    text: "Priority Press & Hold hitboxes at the 4 physical touchpad corners"
                                     color: "#94a3b8"
                                     font.pixelSize: 11
                                 }
