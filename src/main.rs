@@ -12,8 +12,7 @@ use std::time::{Duration, Instant};
 
 use edgepad::actions::{ActionDispatcher, ActionDispatcherStats};
 use edgepad::config::{
-    default_edgepad_config_path, load_edgepad_config, DeviceConfig,
-    EdgepadConfig, 
+    default_edgepad_config_path, load_edgepad_config, DeviceConfig, EdgepadConfig,
 };
 use edgepad::core::{
     AxisRange, Capabilities, EdgeWidths, Engine, EngineOptions, GestureDirection, SliderDirection,
